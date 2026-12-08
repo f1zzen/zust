@@ -261,7 +261,11 @@ fn main() {
     if let Ok(path) = std::env::var("SHOTS_NOTES") {
         let body = std::fs::read_to_string(path).unwrap_or_default();
         be.set_update_notes(zust_core::info::release_notes(&body).into());
-        be.set_update_version(std::env::var("SHOTS_NOTES_VERSION").unwrap_or_default().into());
+        be.set_update_version(
+            std::env::var("SHOTS_NOTES_VERSION")
+                .unwrap_or_default()
+                .into(),
+        );
     }
     be.set_link_title("Настройка zapret".into());
     be.set_link_text("Некоторых файлов нет - сначала добавьте их (или обновите стратегии).".into());

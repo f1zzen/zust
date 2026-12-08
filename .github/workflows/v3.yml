@@ -115,13 +115,22 @@ jobs:
           cp v3/target/release/zust-v3 $d/zust
           cp -r src-tauri/zapret $d/
           rm -f $d/zapret/bin/{WinDivert.dll,WinDivert64.sys,cygwin1.dll,winws.exe}
+          # TOR внутри программы: официальный Tor Expert Bundle (tor + lyrebird)
+          v=$(curl -fsS https://dist.torproject.org/torbrowser/ | grep -o 'href="[0-9][0-9.]*/"' | tr -d 'href="/' | sort -V | tail -1)
+          f="tor-expert-bundle-linux-x86_64-$v.tar.gz"
+          curl -fsS "https://dist.torproject.org/torbrowser/$v/$f" -o "$f"
+          curl -fsS "https://dist.torproject.org/torbrowser/$v/sha256sums-signed-build.txt" | grep " $f\$" | sha256sum -c -
+          mkdir tor-dl $d/tor && tar xzf "$f" -C tor-dl
+          cp -r tor-dl/tor tor-dl/data $d/tor/
+          rm -f $d/tor/tor/pluggable_transports/{conjure-client,README.CONJURE.md}
+          test -x $d/tor/tor/tor && test -x $d/tor/tor/pluggable_transports/lyrebird
           cat > $d/README.txt <<'EOF'
           Z.UST 3 для Linux
 
-          Запуск: ./zust  (папка zapret должна лежать рядом)
+          Запуск: ./zust  (папки zapret и tor должны лежать рядом)
 
           Нужно: nftables (nft), polkit (pkexec) - zapret запускается от root, пароль спросят.
-          nfqws Z.UST скачает сам при первом включении. Для TOR нужен установленный tor.
+          nfqws Z.UST скачает сам при первом включении. TOR и мосты к нему (lyrebird) уже внутри.
           EOF
           tar czf $d.tar.gz $d
           # тот же набор одним файлом-установщиком: sh Z.UST-linux.sh

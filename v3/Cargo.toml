@@ -1,10 +1,11 @@
 [package]
 name = "zust-v3"
-version = "3.0.1"
+version = "3.0.2"
 edition = "2024"
 description = "Zust v3 - интерфейс на Slint поверх zust-core"
 
 [dependencies]
+reqwest = { version = "0.13.2", default-features = false, features = ["native-tls", "http2"] }
 slint = { version = "1.18", features = ["unstable-fontique-011"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -13,10 +14,12 @@ tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 futures = "0.3"
 url = "2"
 # открыть ссылку в браузере / Telegram
-open = "5"
+# ShellExecute вместо "cmd /c start": без разбора ссылки командной строкой
+open = { version = "5", features = ["shellexecute-on-windows"] }
 # выбор файлов (.bat) - системный диалог: xdg-portal на Linux, родной на Windows
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+# градиенты фона в стилях
+image = { version = "0.25", default-features = false, features = ["png"] }
 # системные уведомления, когда окно в трее
 notify-rust = "4"
 
@@ -36,7 +39,7 @@ panic = "abort"
 
 [features]
 # cargo run --release --features shots --bin shots - снимки всех тем в PNG (для проверки)
-shots = ["dep:image"]
+shots = []
 
 [[bin]]
 name = "shots"

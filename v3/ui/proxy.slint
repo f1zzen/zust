@@ -21,30 +21,18 @@ component ProxyRow inherits Rectangle {
     background: ta.has-hover ? Theme.on-surface.transparentize(95%) : transparent;
     animate background { duration: Theme.fast; }
     if root.divider: Rectangle { y: 0; x: 16px; width: parent.width - 32px; height: 1px; background: Theme.outline; }
-    property <color> ping-color: item.ping < 0 ? Theme.error
-        : item.ping == 0 ? Theme.on-surface-variant
-        : item.ping < 150 ? Theme.success
-        : item.ping < 400 ? #e0b04a : Theme.error;
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 10px;
         spacing: 12px;
-        Text { text: root.item.country; vertical-alignment: center; font-size: 13px; color: Theme.on-surface-variant; width: 28px; }
+        Text { text: root.item.country; vertical-alignment: center; font-size: 13px * Theme.text-scale; color: Theme.on-surface-variant; width: 28px; }
         Text {
             text: root.item.address;
             horizontal-stretch: 1;
             vertical-alignment: center;
-            font-size: 14px;
+            font-size: 14px * Theme.text-scale;
             color: Theme.on-surface;
             overflow: elide;
-        }
-        Text {
-            text: root.item.ping < 0 ? "нет ответа" : root.item.ping == 0 ? "-" : root.item.ping + " мс";
-            vertical-alignment: center;
-            horizontal-alignment: right;
-            width: 84px;
-            font-size: 13px;
-            color: root.ping-color;
         }
         VerticalLayout {
             alignment: center;
@@ -57,7 +45,11 @@ component ProxyRow inherits Rectangle {
             }
         }
     }
-    ta := TouchArea { }
+    // поверх всей строки: нажатие в любом месте, в том числе на кнопку, подключает
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.connect(); }
+    }
 }
 
 export component ProxyPage inherits ScrollView {
@@ -76,22 +68,22 @@ export component ProxyPage inherits ScrollView {
         // ---- заголовок ----
         if Theme.classic: VerticalLayout {
             spacing: 6px;
-            Text { text: "СОЕДИНЕНИЕ"; horizontal-alignment: center; font-size: 12px; letter-spacing: 1px; color: #ffffff59; }
-            Text { text: "Прокси TOR"; horizontal-alignment: center; font-size: 18px; color: #e4e4e7; }
+            Text { text: "СОЕДИНЕНИЕ"; horizontal-alignment: center; font-size: 12px * Theme.text-scale; letter-spacing: 1px; color: #ffffff59; }
+            Text { text: "Прокси TOR"; horizontal-alignment: center; font-size: 18px * Theme.text-scale; color: #e4e4e7; }
         }
         if !Theme.classic: VerticalLayout {
             spacing: 4px;
             Text {
                 text: Theme.mono ? "tor и прокси" : "TOR и прокси";
                 font-family: Theme.heading-font;
-                font-size: Theme.warm ? 30px : 26px;
+                font-size: (Theme.warm ? 30px : 26px) * Theme.text-scale;
                 font-weight: Theme.heading-weight;
                 color: Theme.on-surface;
                 horizontal-alignment: root.left ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
             }
             Text {
                 text: "Для Telegram и сайтов, которые zapret не открывает. Работает через сеть TOR.";
-                font-size: 13px;
+                font-size: 13px * Theme.text-scale;
                 color: Theme.on-surface-variant;
                 wrap: word-wrap;
                 horizontal-alignment: root.left ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
@@ -112,7 +104,7 @@ export component ProxyPage inherits ScrollView {
             text: Backend.tor-mode == 0
                 ? "Только для приложений, где указан прокси 127.0.0.1:9050 (например, Telegram)."
                 : "Весь системный трафик пойдёт через TOR. Медленнее, но работает везде.";
-            font-size: 12px;
+            font-size: 12px * Theme.text-scale;
             color: Theme.on-surface-variant;
             wrap: word-wrap;
             horizontal-alignment: root.left ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
@@ -122,6 +114,7 @@ export component ProxyPage inherits ScrollView {
         PowerButton {
             state: Backend.tor-state;
             progress: Backend.tor-progress;
+            cancelable: true;
             align: root.left ? LayoutAlignment.start : LayoutAlignment.center;
             clicked => { Backend.tor-toggle(); }
         }
@@ -137,7 +130,7 @@ export component ProxyPage inherits ScrollView {
                         : Backend.tor-state == 1 ? root.phrase + "  " + Backend.tor-progress + "%"
                         : (Theme.mono ? "система готова" : "Система готова");
                     horizontal-alignment: root.left ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
-                    font-size: 14px;
+                    font-size: 14px * Theme.text-scale;
                     font-weight: 600;
                     color: Backend.tor-state == 0 ? Theme.on-surface-variant : Theme.primary;
                 }
@@ -153,10 +146,19 @@ export component ProxyPage inherits ScrollView {
                         animate width { duration: Theme.normal; easing: ease-out; }
                     }
                 }
+                // подбор мостов бывает долгим, а прервать его - одно нажатие
+                if Backend.tor-state == 1: Text {
+                    text: Theme.mono ? "подбор мостов может занять до 5 минут - не выключайте, tor сам перебирает варианты"
+                        : "Подбор мостов может занять до 5 минут. Не выключайте - TOR сам перебирает варианты";
+                    horizontal-alignment: root.left ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
+                    font-size: 12px * Theme.text-scale;
+                    color: Theme.on-surface;
+                    wrap: word-wrap;
+                }
                 Text {
                     text: Backend.tor-log;
                     horizontal-alignment: root.left ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
-                    font-size: 12px;
+                    font-size: 12px * Theme.text-scale;
                     color: Theme.on-surface-variant;
                     overflow: elide;
                 }
@@ -175,21 +177,14 @@ export component ProxyPage inherits ScrollView {
                 enabled: Backend.tor-state == 2;
                 clicked => { Backend.tg-connect-local(); }
             }
-            Btn {
-                text: Backend.proxies-checking ? (Theme.mono ? "проверка…" : "Проверка…") : (Theme.mono ? "проверить пинг" : "Проверить пинг");
-                icon: Icons.refresh;
-                kind: "outline";
-                enabled: !Backend.proxies-checking;
-                clicked => { Backend.proxies-check(); }
-            }
         }
         Card {
             VerticalLayout {
                 padding-top: 6px;
                 padding-bottom: 6px;
                 Text {
-                    text: Theme.mono ? "прокси для telegram (mtproto) - без tor" : "Прокси для Telegram (MTProto) - работают и без TOR";
-                    font-size: 12px;
+                    text: Theme.mono ? "прокси для telegram (mtproto) - без tor · список: mtproxy.bar" : "Прокси для Telegram (MTProto) - работают и без TOR · список: mtproxy.bar";
+                    font-size: 12px * Theme.text-scale;
                     color: Theme.on-surface-variant;
                     x: 16px;
                     height: 28px;
@@ -212,12 +207,12 @@ export component ProxyPage inherits ScrollView {
                 VerticalLayout {
                     spacing: 4px;
                     alignment: center;
-                    Text { text: "Раздать TOR друзьям"; font-size: 15px; color: Theme.on-surface; }
+                    Text { text: "Раздать TOR друзьям"; font-size: 15px * Theme.text-scale; color: Theme.on-surface; }
                     Text {
                         text: Backend.hotspot
                             ? "Адрес для подключения: " + Backend.hotspot-address
                             : "Друзья смогут пользоваться вашим TOR через frp.freefrp.net. Нужен запущенный TOR.";
-                        font-size: 12px;
+                        font-size: 12px * Theme.text-scale;
                         color: Backend.hotspot ? Theme.primary : Theme.on-surface-variant;
                         wrap: word-wrap;
                     }

@@ -1,0 +1,39 @@
+// "Волна": живой цветной фон на всё окно. Цвета - от акцента по кругу оттенков,
+// пятна медленно плавают; когда обход работает, они ярче.
+
+import { Theme } from "theme.slint";
+import { Backend } from "globals.slint";
+
+component Glow inherits Rectangle {
+    in property <color> tint;
+    in property <float> lit;
+    // центр пятна в долях окна и размах движения
+    in property <float> cx;
+    in property <float> cy;
+    in property <float> swing;
+    in property <angle> t;
+    in property <length> w;
+    in property <length> h;
+    property <length> size: max(w, h) * 0.75;
+    width: size;
+    height: size;
+    x: w * (cx + swing * cos(t)) - size / 2;
+    y: h * (cy + swing * sin(t * 0.8)) - size / 2;
+    background: @radial-gradient(circle, tint.transparentize(1 - 0.85 * lit) 0%, tint.transparentize(1 - 0.35 * lit) 35%, #00000000 70%);
+}
+
+export component WaveBackground inherits Rectangle {
+    background: #000000;
+    clip: true;
+    property <float> lit: Backend.state == 2 ? 1 : Backend.state == 1 ? 0.8 : 0.55;
+    animate lit { duration: Theme.slow; }
+    property <angle> t: Theme.motion ? animation-tick() / 30s * 360deg : 0deg;
+    property <float> hue: Theme.accent.to-hsv().hue;
+    property <float> sat: max(0.6, Theme.accent.to-hsv().saturation);
+    Glow { tint: hsv(root.hue, root.sat, 0.95); cx: 0.2; cy: 0.25; swing: 0.12; t: root.t; lit: root.lit; w: root.width; h: root.height; }
+    Glow { tint: hsv(mod(root.hue + 60, 360), root.sat, 0.9); cx: 0.8; cy: 0.3; swing: 0.1; t: -root.t + 90deg; lit: root.lit; w: root.width; h: root.height; }
+    Glow { tint: hsv(mod(root.hue + 180, 360), root.sat, 0.85); cx: 0.65; cy: 0.85; swing: 0.14; t: root.t * 1.4 + 200deg; lit: root.lit; w: root.width; h: root.height; }
+    Glow { tint: hsv(mod(root.hue + 290, 360), root.sat, 0.9); cx: 0.15; cy: 0.9; swing: 0.1; t: -root.t * 0.7 + 30deg; lit: root.lit; w: root.width; h: root.height; }
+    // мягкое затемнение, чтобы читался текст
+    Rectangle { background: #00000080; }
+}

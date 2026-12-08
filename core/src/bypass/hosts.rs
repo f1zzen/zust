@@ -1,13 +1,10 @@
 use crate::Hub;
 use crate::logger::info;
+use crate::mirror;
 use crate::platform;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-
-const MALW_URL: &str =
-    "https://raw.githubusercontent.com/ImMALWARE/dns.malw.link/refs/heads/master/hosts";
-const FLOWSEAL_URL: &str = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/refs/heads/main/.service/hosts";
 
 pub struct Hosts;
 
@@ -25,10 +22,22 @@ impl Hosts {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|e| e.to_string())?;
-        let (malw_res, flow_res) =
-            tokio::join!(client.get(MALW_URL).send(), client.get(FLOWSEAL_URL).send());
+        // страница с ошибкой (404, 429) - не список: без проверки её текст попал бы в hosts
+        let is_list = |t: &str| t.lines().any(Self::valid_entry);
+        let (malw_res, flow_res) = tokio::join!(
+            mirror::fetch_text(
+                &client,
+                mirror::repo_file("ImMALWARE/dns.malw.link", "master", "hosts"),
+                is_list
+            ),
+            mirror::fetch_text(
+                &client,
+                mirror::repo_file("Flowseal/zapret-discord-youtube", "main", ".service/hosts"),
+                is_list
+            ),
+        );
         let malw = match malw_res {
-            Ok(res) => res.text().await.ok(),
+            Ok(text) => Some(text),
             Err(e) => {
                 info(
                     app,
@@ -38,7 +47,7 @@ impl Hosts {
             }
         };
         let flow = match flow_res {
-            Ok(res) => res.text().await.ok(),
+            Ok(text) => Some(text),
             Err(e) => {
                 info(
                     app,
@@ -79,12 +88,78 @@ impl Hosts {
         Ok(combined)
     }
 
+    /// Проверка уже установленных категорий по свежим спискам. Если адреса поменялись
+    /// или категория исчезла из списка, возвращает новый текст для `write`.
+    /// Категории источника, который сейчас не скачался, остаются как были.
+    pub async fn outdated(app: &Hub) -> Result<Option<String>, String> {
+        let installed = Self::get_installed_categories();
+        if installed.is_empty() {
+            return Ok(None);
+        }
+        let fresh_text = Self::fetch(app).await?;
+        let hosts = fs::read_to_string(platform::hosts_path()).unwrap_or_default();
+        Ok(Self::plan_update(installed, &hosts, &fresh_text))
+    }
+
+    fn plan_update(installed: Vec<String>, hosts: &str, fresh_text: &str) -> Option<String> {
+        let fresh = Self::get_categories(fresh_text);
+        let current = Self::get_categories(hosts);
+
+        let mut merged: HashMap<String, Vec<String>> = HashMap::new();
+        let mut keep = Vec::new();
+        let mut changed = false;
+        for cat in installed {
+            let start = if cat == "Discord & Telegram" {
+                Self::FLOW_START
+            } else {
+                Self::MALW_START
+            };
+            let old = current.get(&cat).cloned().unwrap_or_default();
+            let new = if fresh_text.contains(start) {
+                fresh.get(&cat).cloned()
+            } else {
+                Some(old.clone())
+            };
+            match new {
+                Some(lines) => {
+                    changed |= lines != old;
+                    merged.insert(cat.clone(), lines);
+                    keep.push(cat);
+                }
+                // категории больше нет в списке - её записи убираем
+                None => changed = true,
+            }
+        }
+        changed.then(|| Self::build_selection(&merged, &keep))
+    }
+
+    /// Строка hosts: адрес и одно или несколько имён. Остальное в файл не пишем.
+    fn valid_entry(line: &str) -> bool {
+        let line = line.split('#').next().unwrap_or_default();
+        let mut parts = line.split_whitespace();
+        let ip = parts
+            .next()
+            .is_some_and(|p| p.parse::<std::net::IpAddr>().is_ok());
+        let mut names = parts.peekable();
+        ip && names.peek().is_some()
+            && names.all(|n| {
+                n.len() <= 253
+                    && n.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            })
+    }
+
     pub fn clean(app: &Hub, content: &str, new_data: &str) -> String {
         let mut new_ips = HashSet::new();
         for line in new_data.lines() {
             if let Some(ip) = line.split_whitespace().next()
                 && !ip.starts_with('#')
                 && (ip.contains('.') || ip.contains(':'))
+                // "пустые" адреса есть и в чужих записях (блокировка рекламы, лицензий):
+                // по ним чужие строки не удаляем
+                && ip
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|a| !a.is_unspecified() && !a.is_loopback())
             {
                 new_ips.insert(ip.to_string());
             }
@@ -250,7 +325,7 @@ impl Hosts {
                     } else {
                         comment.to_string()
                     };
-                } else {
+                } else if Self::valid_entry(l) {
                     map.entry(current_category.clone())
                         .or_default()
                         .push(l.to_string());
@@ -258,5 +333,65 @@ impl Hosts {
             }
         }
         map
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(start: &str, end: &str, body: &str) -> String {
+        format!("{start}\n{body}\n{end}\n")
+    }
+
+    #[test]
+    fn update_follows_fresh_lists() {
+        let malw = |b: &str| block(Hosts::MALW_START, Hosts::MALW_END, b);
+        let hosts = format!(
+            "127.0.0.1 localhost\n{}",
+            malw("# Google\n1.1.1.1 gemini.google.com\n# Spotify\n2.2.2.2 spotify.com")
+        );
+        let installed = || vec!["Google".to_string(), "Spotify".to_string()];
+
+        // ничего не изменилось
+        let same = malw(
+            "# Google\n1.1.1.1 gemini.google.com\n# Spotify\n2.2.2.2 spotify.com\n# Claude\n3.3.3.3 claude.ai",
+        );
+        assert_eq!(Hosts::plan_update(installed(), &hosts, &same), None);
+
+        // адрес сменился, а категория Spotify исчезла
+        let moved = malw("# Google\n9.9.9.9 gemini.google.com");
+        let body = Hosts::plan_update(installed(), &hosts, &moved).unwrap();
+        assert!(body.contains("9.9.9.9 gemini.google.com"));
+        assert!(!body.contains("spotify"));
+
+        // источник не скачался: его записи остаются как были
+        let only_flow = block(
+            Hosts::FLOW_START,
+            Hosts::FLOW_END,
+            "# Discord & Telegram\n5.5.5.5 discord.com",
+        );
+        assert_eq!(Hosts::plan_update(installed(), &hosts, &only_flow), None);
+    }
+
+    #[test]
+    fn only_host_entries_are_taken() {
+        assert!(Hosts::valid_entry("1.2.3.4 a.example b.example"));
+        assert!(Hosts::valid_entry("2a00::1 a.example # заметка"));
+        assert!(!Hosts::valid_entry("404: Not Found"));
+        assert!(!Hosts::valid_entry("1.2.3.4"));
+        assert!(!Hosts::valid_entry("<html>"));
+        let text = block(Hosts::MALW_START, Hosts::MALW_END, "404: Not Found");
+        assert!(Hosts::get_categories(&text).is_empty());
+    }
+
+    #[test]
+    fn clean_keeps_foreign_null_routes() {
+        let old = "0.0.0.0 ads.example\n7.7.7.7 old.example\n127.0.0.1 localhost";
+        let new = "0.0.0.0 tracker.example\n7.7.7.7 new.example";
+        let out = Hosts::clean(&crate::Hub::silent(), old, new);
+        assert!(out.contains("0.0.0.0 ads.example"));
+        assert!(out.contains("127.0.0.1 localhost"));
+        assert!(!out.contains("old.example"));
     }
 }

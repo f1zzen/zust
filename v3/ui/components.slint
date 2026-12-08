@@ -89,7 +89,7 @@ export component Btn inherits Rectangle {
         if root.text != "": Text {
             text: root.text;
             color: fg;
-            font-size: 14px;
+            font-size: 14px * Theme.text-scale;
             font-weight: Theme.mono ? 500 : Theme.strong-weight;
             vertical-alignment: center;
         }
@@ -107,11 +107,14 @@ export component Card inherits Rectangle {
     border-radius: Theme.radius-l;
     border-width: Theme.card-border;
     border-color: Theme.outline;
+    // подсветка строк не вылезает за скругление
+    clip: true;
 }
 
 export component Switch inherits Rectangle {
     in-out property <bool> checked;
     in property <bool> enabled: true;
+    in property <bool> controlled: false;
     callback toggled(bool);
 
     width: 52px;
@@ -147,8 +150,13 @@ export component Switch inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
+            // controlled: значение задаёт только привязка checked, её не перезаписываем
+            if root.controlled {
+                root.toggled(!root.checked);
+            } else {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
         }
     }
 }
@@ -177,11 +185,11 @@ export component SettingRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             spacing: 2px;
-            Text { text: root.title; color: Theme.on-surface; font-size: 15px; opacity: root.enabled ? 1 : 0.5; }
+            Text { text: root.title; color: Theme.on-surface; font-size: 15px * Theme.text-scale; opacity: root.enabled ? 1 : 0.5; }
             if root.hint != "": Text {
                 text: root.hint;
                 color: Theme.on-surface-variant;
-                font-size: 12px;
+                font-size: 12px * Theme.text-scale;
                 wrap: word-wrap;
             }
         }
@@ -234,7 +242,7 @@ export component Segmented inherits Rectangle {
                 }
                 lbl := Text {
                     text: item;
-                    font-size: 13px;
+                    font-size: 13px * Theme.text-scale;
                     font-weight: i == root.selected ? Theme.strong-weight + 100 : 500;
                     vertical-alignment: center;
                     color: i == root.selected ? Theme.on-primary-container : Theme.on-surface;
@@ -277,7 +285,7 @@ export component Chip inherits Rectangle {
         Text {
             text: root.text;
             color: root.on && Theme.m3e ? Theme.on-primary-container : Theme.on-surface;
-            font-size: 13px;
+            font-size: 13px * Theme.text-scale;
             vertical-alignment: center;
         }
     }
@@ -299,7 +307,7 @@ export component Choice inherits Rectangle {
     animate background { duration: Theme.fast; }
     label := Text {
         text: root.text;
-        font-size: 13px;
+        font-size: 13px * Theme.text-scale;
         font-weight: root.selected ? Theme.strong-weight : 400;
         color: root.selected ? (Theme.mono ? Theme.background : Theme.on-primary-container) : Theme.on-surface;
     }
@@ -311,7 +319,7 @@ export component Choice inherits Rectangle {
 
 export component SectionTitle inherits Text {
     color: Theme.mono || Theme.warm ? Theme.on-surface-variant : Theme.primary;
-    font-size: Theme.mono ? 12px : 13px;
+    font-size: (Theme.mono ? 12px : 13px) * Theme.text-scale;
     font-weight: 700;
     letter-spacing: Theme.mono ? 1px : 0.3px;
 }

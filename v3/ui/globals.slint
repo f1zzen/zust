@@ -1,9 +1,8 @@
 
-// Прокси для Telegram из списка (страна, адрес, пинг в мс; 0 - не проверен, -1 - нет ответа)
+// Прокси для Telegram из списка: страна и адрес
 export struct ProxyItem {
     country: string,
     address: string,
-    ping: int,
 }
 
 // Категория hosts (DNS Override): название, сколько записей, выбрана ли
@@ -44,6 +43,12 @@ export struct TestItem {
     failed: bool,
 }
 
+// "Проверка сервисов": сервис и работает ли он
+export struct DiagItem {
+    service: string,
+    ok: bool,
+}
+
 export global Backend {
     // 0 - выключен, 1 - запуск, 2 - работает, 3 - ошибка
     in property <int> state: 0;
@@ -70,7 +75,6 @@ export global Backend {
     // 0 - фоновый (только SOCKS 127.0.0.1:9050), 1 - системный прокси
     in-out property <int> tor-mode: 0;
     in property <[ProxyItem]> proxies;
-    in property <bool> proxies-checking: false;
     in-out property <bool> hotspot: false;
     in property <string> hotspot-address;
     // сколько работает zapret: "2 мин", "1 ч 5 мин"
@@ -105,10 +109,10 @@ export global Backend {
     in property <bool> hosts-loading: false;
     in property <bool> hosts-saving: false;
     in property <string> hosts-error;
-    // Comss.one DNS как системный DNS
-    in-out property <bool> comss: false;
-    in property <bool> comss-busy: false;
-    callback comss-toggle();
+    // готовый DNS как системный: 0 - нет, 1 - Comss.one, 2 - dns.malw.link
+    in property <int> dns-choice: 0;
+    in property <bool> dns-busy: false;
+    callback dns-set(int);
 
     // ---- окно ссылки zust:// ----
     in property <string> link-title;
@@ -124,6 +128,8 @@ export global Backend {
     in property <string> version;
     // новая версия на GitHub ("3.0.1"), пусто - обновлений нет
     in property <string> update-version;
+    // "что нового" из описания релиза (окно 7)
+    in property <string> update-notes;
     callback update-open();
 
     callback toggle();
@@ -134,7 +140,9 @@ export global Backend {
     callback tor-mode-changed(int);
     callback tg-connect-local();
     callback proxy-connect(int);
-    callback proxies-check();
+    in property <[DiagItem]> diag-items;
+    in property <bool> diag-running: false;
+    callback diag-run();
     callback hotspot-toggle();
     callback select-ipset(int);
     callback open-folder(string);
@@ -144,6 +152,8 @@ export global Backend {
     pure callback hex-color(string) -> color;
     in property <[string]> style-files;
     callback style-load(int);
+    in property <[string]> style-presets;
+    callback preset-load(int);
     callback style-save();
     callback styles-reload();
     // свой шрифт (.ttf/.otf) и картинки фона: "main" - окно, "panel" - панель навигации
@@ -192,7 +202,7 @@ export global Ui {
     // окно выбора стратегии (в "Классике", как в Zust 2)
     in-out property <bool> picker: false;
     // открытое окно: 0 - нет, 1 - hosts (DNS Override), 2 - ссылка zust://, 3 - свои списки,
-    // 4 - новости, спонсоры, сообщество, 5 - тест стратегий, 6 - выбор цвета
+    // 4 - новости, спонсоры, сообщество, 5 - тест стратегий, 6 - выбор цвета, 7 - что нового
     in-out property <int> dialog: 0;
     // что красит окно выбора цвета: "accent" или имя цвета темы ("background", "primary"...)
     in-out property <string> color-target;

@@ -1,0 +1,27 @@
+{
+  "name": "M3E++",
+  "description": "Тёмно-синяя, спокойная",
+  "base": "m3e",
+  "dark": true,
+  "accent": "#5ea5e8",
+  "colors": {
+    "background": "#17212b",
+    "surface": "#1e2c3acc",
+    "surface-high": "#243446",
+    "on-surface": "#f2f5f8",
+    "on-surface-variant": "#7d8b99",
+    "outline": "#2c3b4b",
+    "primary": "#5ea5e8",
+    "on-primary": "#ffffff",
+    "primary-container": "#2b5278",
+    "on-primary-container": "#e3f0fc",
+    "success": "#6fcf73"
+  },
+  "radius": 12,
+  "font": "Google Sans Flex",
+  "heading_font": "Google Sans Flex",
+  "pill_buttons": false,
+  "card_border": 0,
+  "gradient": { "colors": ["#141d26", "#1d3550", "#173042", "#1b2a45"], "glow": true },
+  "bg_dim": 0
+}

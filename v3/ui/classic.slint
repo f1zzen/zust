@@ -63,6 +63,7 @@ export component Reactor inherits Rectangle {
     in property <int> state;
     // 0–100: полоска прогресса снизу во время подключения (TOR); -1 - не показывать
     in property <int> progress: -1;
+    in property <bool> cancelable;
     callback clicked;
     property <bool> on: state == 2;
     property <bool> busy: state == 1;
@@ -172,7 +173,7 @@ export component Reactor inherits Rectangle {
         animate width { duration: Theme.normal; }
     }
     ta := TouchArea {
-        enabled: !root.busy;
+        enabled: !root.busy || root.cancelable;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -189,7 +190,7 @@ export component Separator inherits HorizontalLayout {
     }
     Text {
         text: root.label;
-        font-size: 12px;
+        font-size: 12px * Theme.text-scale;
         letter-spacing: 1px;
         color: #ffffff4d;
         horizontal-stretch: 0;
@@ -244,8 +245,8 @@ export component WideBtn inherits Rectangle {
         VerticalLayout {
             alignment: center;
             spacing: 2px;
-            Text { text: root.title; font-size: 15px; color: ta.has-hover ? #ffffff : #e5e5e5; }
-            Text { text: root.subtitle; font-size: 12px; color: #71717a; wrap: word-wrap; }
+            Text { text: root.title; font-size: 15px * Theme.text-scale; color: ta.has-hover ? #ffffff : #e5e5e5; }
+            Text { text: root.subtitle; font-size: 12px * Theme.text-scale; color: #71717a; wrap: word-wrap; }
         }
         VerticalLayout {
             alignment: center;
@@ -280,14 +281,14 @@ export component ClassicHome inherits VerticalLayout {
         Text {
             text: "СТРАТЕГИЯ";
             horizontal-alignment: center;
-            font-size: 12px;
+            font-size: 12px * Theme.text-scale;
             letter-spacing: 1px;
             color: #ffffff59;
         }
         HorizontalLayout {
             alignment: center;
             spacing: 12px;
-            Text { text: current; font-size: 18px; color: #e4e4e7; vertical-alignment: center; }
+            Text { text: current; font-size: 18px * Theme.text-scale; color: #e4e4e7; vertical-alignment: center; }
             Rectangle {
                 width: change.preferred-width + 24px;
                 height: 26px;
@@ -296,7 +297,7 @@ export component ClassicHome inherits VerticalLayout {
                 border-width: 1px;
                 border-color: Theme.primary.transparentize(80%);
                 animate background { duration: Theme.normal; }
-                change := Text { text: "Сменить"; font-size: 12px; color: Theme.primary.mix(#ffffff, 60%); }
+                change := Text { text: "Сменить"; font-size: 12px * Theme.text-scale; color: Theme.primary.mix(#ffffff, 60%); }
                 cta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { Ui.picker = true; }
@@ -315,8 +316,23 @@ export component ClassicHome inherits VerticalLayout {
     Text {
         text: status-text;
         horizontal-alignment: center;
-        font-size: 13px;
+        font-size: 13px * Theme.text-scale;
         color: Backend.state == 2 ? Theme.primary.mix(#ffffff, 70%) : #ffffff66;
+    }
+    HorizontalLayout {
+        alignment: center;
+        diag := Text {
+            text: "Проверка сервисов";
+            font-size: 13px * Theme.text-scale;
+            color: diag-ta.has-hover ? Theme.primary.mix(#ffffff, 40%) : Theme.primary.mix(#ffffff, 60%);
+            diag-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Ui.dialog = 8;
+                    Backend.diag-run();
+                }
+            }
+        }
     }
 
     HorizontalLayout {
@@ -328,7 +344,7 @@ export component ClassicHome inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 10px;
                 WideBtn {
-                    title: "DNS Override";
+                    title: "DNS";
                     subtitle: "Gemini, ChatGPT, Spotify и т.п.";
                     icon: "M12 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z M13 2 V9 H20 M16 13 H8 M16 17 H8";
                     tint: #3b82f6;
@@ -449,7 +465,7 @@ export component ClassicStrategyItem inherits Rectangle {
             text: root.name;
             horizontal-stretch: 1;
             vertical-alignment: center;
-            font-size: 14px;
+            font-size: 14px * Theme.text-scale;
             color: root.active ? #ffffff : ta.has-hover ? #ffffffe6 : #ffffff99;
             animate color { duration: Theme.normal; }
         }
@@ -457,7 +473,7 @@ export component ClassicStrategyItem inherits Rectangle {
             text: "АКТИВНО";
             vertical-alignment: center;
             horizontal-stretch: 0;
-            font-size: 11px;
+            font-size: 11px * Theme.text-scale;
             letter-spacing: 1px;
             color: Theme.primary.transparentize(20%);
         }
@@ -505,7 +521,7 @@ export component StrategyModal inherits Rectangle {
                         HorizontalLayout {
                             spacing: 12px;
                             alignment: start;
-                            Text { text: "Стратегии"; font-size: 18px; color: #ffffff; vertical-alignment: center; }
+                            Text { text: "Стратегии"; font-size: 18px * Theme.text-scale; color: #ffffff; vertical-alignment: center; }
                             Rectangle {
                                 width: cnt.preferred-width + 20px;
                                 height: 22px;
@@ -515,12 +531,12 @@ export component StrategyModal inherits Rectangle {
                                 border-color: Theme.primary.transparentize(80%);
                                 cnt := Text {
                                     text: Backend.strategies.length + " доступно";
-                                    font-size: 11px;
+                                    font-size: 11px * Theme.text-scale;
                                     color: Theme.primary.mix(#ffffff, 55%);
                                 }
                             }
                         }
-                        Text { text: "Стратегии для обхода DPI-блокировок (zapret)."; font-size: 13px; color: #ffffff66; }
+                        Text { text: "Стратегии для обхода DPI-блокировок (zapret)."; font-size: 13px * Theme.text-scale; color: #ffffff66; }
                     }
                     VerticalLayout {
                         alignment: start;
@@ -567,7 +583,7 @@ export component StrategyModal inherits Rectangle {
                         border-width: 1px;
                         border-color: Theme.primary.transparentize(75%);
                         animate background { duration: Theme.fast; }
-                        Text { text: "Подобрать"; font-size: 14px; color: Theme.primary.mix(#ffffff, 55%); }
+                        Text { text: "Подобрать"; font-size: 14px * Theme.text-scale; color: Theme.primary.mix(#ffffff, 55%); }
                         ta-test := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
@@ -583,7 +599,7 @@ export component StrategyModal inherits Rectangle {
                         border-width: 1px;
                         border-color: #ffffff14;
                         animate background { duration: Theme.fast; }
-                        Text { text: "Закрыть"; font-size: 14px; color: #ffffffcc; }
+                        Text { text: "Закрыть"; font-size: 14px * Theme.text-scale; color: #ffffffcc; }
                         ca := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { Ui.picker = false; }

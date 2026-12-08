@@ -49,14 +49,11 @@ tail -n +"$line" "$0" | tar xz -C "$TMP" || fail "архив внутри уст
 # библиотеки, без которых программа не стартует
 missing_libs=$(ldd "$TMP/zust" 2>/dev/null | awk '/not found/ { print $1 }' | tr '\n' ' ')
 
-# программы: обязательные и для TOR / точки доступа
+# программы, без которых не работает zapret (TOR уже внутри)
 have() { command -v "$1" >/dev/null 2>&1; }
 need=""
 have nft || need="$need nftables"
 have pkexec || need="$need polkit"
-opt=""
-have tor || opt="$opt tor"
-have lyrebird || have obfs4proxy || opt="$opt obfs4proxy"
 
 # имена пакетов немного отличаются в разных дистрибутивах
 if have apt-get; then
@@ -77,7 +74,6 @@ pkgs() {
     for p in "$@"; do
         case "$p" in
             polkit) p=${pk_polkit:-polkit} ;;
-            obfs4proxy) case "$pm" in *dnf*|*zypper*) p=obfs4 ;; esac ;;
         esac
         out="$out $p"
     done
@@ -112,10 +108,6 @@ if [ -n "$(printf '%s' "$need" | tr -d ' ')" ]; then
     say "Для работы Z.UST не хватает:$need"
     install_pkgs $need || fail "без них zapret не запустится."
 fi
-if [ -n "$opt" ]; then
-    say "Для TOR нужны:$opt (для zapret не обязательно)."
-    install_pkgs $opt || say "Можно поставить позже, когда понадобится TOR."
-fi
 
 # установк
 if pgrep -x zust >/dev/null 2>&1; then
@@ -124,7 +116,7 @@ if pgrep -x zust >/dev/null 2>&1; then
     sleep 1
 fi
 mkdir -p "$DEST" "$BIN"
-rm -rf "$DEST/zapret"
+rm -rf "$DEST/zapret" "$DEST/tor"
 cp -r "$TMP"/. "$DEST"/
 chmod +x "$DEST/zust"
 ln -sf "$DEST/zust" "$BIN/zust"

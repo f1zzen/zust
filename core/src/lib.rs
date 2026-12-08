@@ -1,8 +1,10 @@
 //! Ядро Z.UST без интерфейса: zapret, TOR, hosts, прокси, точка доступа, настройки.
 
 pub mod bypass;
+pub mod diag;
 pub mod info;
 pub mod logger;
+pub mod mirror;
 pub mod paths;
 pub mod platform;
 pub mod settings;

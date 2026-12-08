@@ -24,6 +24,7 @@ pub use user_lists::UserList;
 
 use crate::Hub;
 use crate::logger::info;
+use crate::mirror;
 use crate::paths::{self, sanitize_file_name};
 use futures::future::join_all;
 use std::fs;
@@ -32,6 +33,8 @@ use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 pub const STRATEGY_EXT: &str = ".zapret";
 const STRATEGIES_REPO: &str =
     "https://raw.githubusercontent.com/f1zzen/zust_strategies/refs/heads/main/";
+/// Так .bin-файлы записаны в list_bin.
+const STRATEGIES_BLOB: &str = "https://github.com/f1zzen/zust_strategies/raw/refs/heads/main/";
 
 #[cfg(windows)]
 const DIR_NAME: &str = "zapret-winws";
@@ -45,6 +48,11 @@ const USER_LISTS: [(&str, &str); 3] = [
     ("list-exclude-user.txt", "domain.example.abc\n"),
     ("ipset-exclude-user.txt", "203.0.113.113/32\n"),
 ];
+
+/// Адреса сервисов, до которых без обхода не достучаться (SNI-прокси dns.malw.link:
+/// его IP блокируют, а через него идут Gemini и другие сервисы Google из hosts и DNS).
+/// Добавляются к выбранному ipset, кроме режима "все адреса".
+const SERVICE_IPSET: (&str, &str) = ("ipset-services.txt", "179.254.166.174\n");
 
 /// Куда указывают %BIN%, %LISTS% и пользовательские ipset-ы в аргументах.
 pub struct ZapretDirs {
@@ -182,6 +190,16 @@ impl Zapret {
             },
         };
         let ipset_arg = format!("--ipset={}", ipset_path.display());
+        // пустой ipset значит "все адреса": второй список сузил бы его до одних сервисов
+        let chosen = Self::path("lists").join(ipset_path.file_name().unwrap_or_default());
+        let chosen = if chosen.exists() {
+            chosen
+        } else {
+            Self::path("ipset-configs").join(ipset_path.file_name().unwrap_or_default())
+        };
+        let limited = fs::read_to_string(chosen).is_ok_and(|t| !t.trim().is_empty());
+        let services_arg = (limited && Self::path("lists").join(SERVICE_IPSET.0).exists())
+            .then(|| format!("--ipset={}", dirs.lists.join(SERVICE_IPSET.0).display()));
 
         let text = raw
             .replace("%GameFilterTCP%", filter)
@@ -205,11 +223,13 @@ impl Zapret {
         let (bin, lists) = (with_sep(&dirs.bin), with_sep(&dirs.lists));
         let mut args: Vec<String> = tokens
             .into_iter()
-            .map(|t| {
+            .flat_map(|t| {
                 if t == "%IPSET%" || t == "--ipset=%LISTS%ipset-all.txt" {
-                    ipset_arg.clone()
+                    std::iter::once(ipset_arg.clone())
+                        .chain(services_arg.clone())
+                        .collect::<Vec<_>>()
                 } else {
-                    t.replace("%BIN%", &bin).replace("%LISTS%", &lists)
+                    vec![t.replace("%BIN%", &bin).replace("%LISTS%", &lists)]
                 }
             })
             .collect();
@@ -251,6 +271,11 @@ impl Zapret {
             if !p.exists() {
                 let _ = fs::write(p, placeholder);
             }
+        }
+        // этот список ведёт Z.UST, а не пользователь: обновляется вместе с программой
+        let p = lists.join(SERVICE_IPSET.0);
+        if fs::read_to_string(&p).ok().as_deref() != Some(SERVICE_IPSET.1) {
+            let _ = fs::write(p, SERVICE_IPSET.1);
         }
     }
 
@@ -346,7 +371,7 @@ impl Zapret {
 
     pub async fn check_strategy_updates() -> Result<Vec<String>, String> {
         let client = reqwest::Client::new();
-        let list = fetch_text(&client, &format!("{STRATEGIES_REPO}list")).await?;
+        let list = fetch_text(&client, "list").await?;
         let dir = Self::path("strategies");
 
         // все стратегии скачиваются параллельно, а не по очереди
@@ -359,11 +384,8 @@ impl Zapret {
                 let dir = dir.clone();
                 let name = name.to_string();
                 async move {
-                    let remote = fetch_text(&client, &format!("{STRATEGIES_REPO}{name}"))
-                        .await
-                        .ok()?;
                     // стратегии, не прошедшие белый список, даже не предлагаем
-                    Self::validate_strategy(remote.trim()).ok()?;
+                    let remote = fetch_strategy(&client, &name).await.ok()?;
                     let local = fs::read_to_string(dir.join(&name)).unwrap_or_default();
                     (local.trim() != remote.trim()).then_some(name)
                 }
@@ -373,9 +395,7 @@ impl Zapret {
 
     pub async fn apply_strategy_update(file_name: &str) -> Result<(), String> {
         let name = Self::strategy_file_name(file_name)?;
-        let content =
-            fetch_text(&reqwest::Client::new(), &format!("{STRATEGIES_REPO}{name}")).await?;
-        Self::validate_strategy(content.trim())?;
+        let content = fetch_strategy(&reqwest::Client::new(), &name).await?;
         let dir = Self::path("strategies");
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         fs::write(dir.join(name), content.trim()).map_err(|e| e.to_string())
@@ -386,24 +406,36 @@ impl Zapret {
         let client = reqwest::Client::new();
         let bin_dir = Self::path("bin");
         fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
-        let list = fetch_text(&client, &format!("{STRATEGIES_REPO}list_bin")).await?;
+        let list = fetch_text(&client, "list_bin").await?;
+
+        // только https с GitHub и только безопасные имена *.bin; качаются параллельно
+        let downloads = list
+            .lines()
+            .map(str::trim)
+            .filter(|url| {
+                url.starts_with("https://github.com/") || url.starts_with(STRATEGIES_REPO)
+            })
+            .filter_map(|url| Some((url, url.rsplit('/').next().filter(|n| bin_name_ok(n))?)))
+            .map(|(url, name)| {
+                let client = &client;
+                async move {
+                    // свои файлы - через зеркала, чужие - только с GitHub
+                    let bytes = if url == format!("{STRATEGIES_BLOB}{name}")
+                        || url == format!("{STRATEGIES_REPO}{name}")
+                    {
+                        mirror::fetch(client, strategies_file(name), bin_ok).await
+                    } else {
+                        mirror::get(client, url).await
+                    };
+                    (name, bytes)
+                }
+            });
 
         let mut updated = 0;
-        for url in list.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            // только https с GitHub и только безопасные имена *.bin
-            if !url.starts_with("https://github.com/") && !url.starts_with(STRATEGIES_REPO) {
-                continue;
-            }
-            let Some(name) = url.rsplit('/').next().filter(|n| bin_name_ok(n)) else {
+        for (name, bytes) in join_all(downloads).await {
+            let Ok(bytes) = bytes else {
                 continue;
             };
-            let Ok(res) = client.get(url).send().await else {
-                continue;
-            };
-            if !res.status().is_success() {
-                continue;
-            }
-            let bytes = res.bytes().await.map_err(|e| e.to_string())?;
             if bytes.len() > MAX_BIN_SIZE {
                 info(
                     app,
@@ -450,6 +482,13 @@ impl Zapret {
 /// Fake-пакеты - сотни байт; ограничение не даёт подсунуть что-то крупное.
 const MAX_BIN_SIZE: usize = 64 * 1024;
 
+/// Fake-пакет, а не текст: страница ошибки или JSON вместо него не годятся.
+fn bin_ok(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes.len() <= MAX_BIN_SIZE
+        && !matches!(bytes.trim_ascii_start().first(), Some(b'{' | b'<'))
+}
+
 /// Имя .bin-файла из репозитория стратегий: латиница, цифры, `._-`, расширение .bin.
 fn bin_name_ok(name: &str) -> bool {
     name.len() <= 100
@@ -460,12 +499,26 @@ fn bin_name_ok(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
-async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, String> {
-    let res = client.get(url).send().await.map_err(|e| e.to_string())?;
-    if !res.status().is_success() {
-        return Err(format!("{url}: {}", res.status()));
-    }
-    res.text().await.map_err(|e| e.to_string())
+/// Файл репозитория стратегий - через запасные пути, если GitHub не открывается.
+fn strategies_file(name: &str) -> Vec<mirror::Source> {
+    mirror::repo_file("f1zzen/zust_strategies", "main", name)
+}
+
+async fn fetch_text(client: &reqwest::Client, name: &str) -> Result<String, String> {
+    mirror::fetch_text(client, strategies_file(name), |t| {
+        t.lines().all(|l| l.len() < 300 && !l.contains('<'))
+    })
+    .await
+    .map_err(|e| format!("{name}: {e}"))
+}
+
+/// Стратегия, прошедшая белый список.
+async fn fetch_strategy(client: &reqwest::Client, name: &str) -> Result<String, String> {
+    mirror::fetch_text(client, strategies_file(name), |t| {
+        Zapret::validate_strategy(t.trim()).is_ok()
+    })
+    .await
+    .map_err(|e| format!("{name}: {e}"))
 }
 
 /// Имена файлов с расширением `ext`, отсортированные.
@@ -554,6 +607,30 @@ mod tests {
             vec!["--wf-tcp=80,443", r"--hostlist=C:\My Dir\a.txt", "--new"]
         );
         assert_eq!(split_args(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn services_ipset_follows_mode() {
+        let lists = Zapret::path("lists");
+        fs::create_dir_all(&lists).unwrap();
+        fs::write(lists.join(SERVICE_IPSET.0), SERVICE_IPSET.1).unwrap();
+        fs::write(lists.join("ipset-none-hide.txt"), "203.0.113.113/32\n").unwrap();
+        fs::write(lists.join("ipset-any-hide.txt"), "").unwrap();
+        let dirs = ZapretDirs {
+            bin: PathBuf::from("/run/zust/bin"),
+            lists: PathBuf::from("/run/zust/lists"),
+            ipset_configs: PathBuf::from("/run/zust/ipset-configs"),
+        };
+        let raw =
+            "--wf-tcp=443 --filter-tcp=443 --ipset=\"%LISTS%ipset-all.txt\" --dpi-desync=fake";
+        let pos = |mode: &str| {
+            let l = Zapret::build_launch(raw, &dirs, mode, false).unwrap();
+            l.args.iter().position(|a| a.ends_with(SERVICE_IPSET.0))
+        };
+        // сразу за выбранным ipset: оба списка должны попасть в один профиль
+        assert_eq!(pos("none"), Some(3));
+        // "все адреса": второй список сузил бы фильтр
+        assert_eq!(pos("any"), None);
     }
 
     #[test]

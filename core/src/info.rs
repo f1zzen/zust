@@ -4,9 +4,6 @@
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-const GIST: &str =
-    "https://gist.githubusercontent.com/f1zzen/92a5742eb95e6e1922b268e9dd586f45/raw/";
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct News {
     pub title: String,
@@ -56,16 +53,15 @@ impl Default for People {
     }
 }
 
-async fn get(file: &str) -> Option<String> {
+/// `check` отсекает чужой ответ: страницу блокировки или ответ воркера на другой путь.
+async fn get(file: &str, check: impl Fn(&str) -> bool) -> Option<String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
         .ok()?;
-    let res = client.get(format!("{GIST}{file}")).send().await.ok()?;
-    if !res.status().is_success() {
-        return None;
-    }
-    res.text().await.ok()
+    crate::mirror::fetch_text(&client, crate::mirror::gist_file(file), check)
+        .await
+        .ok()
 }
 
 /// Первая строка - заголовок (`# ...`), дальше текст. Пусто или `#` - новостей нет.
@@ -107,14 +103,22 @@ fn plain_markdown(s: &str) -> String {
 }
 
 pub async fn news() -> Option<News> {
-    parse_news(&get("warning").await?)
+    // новость - markdown, а не HTML или JSON
+    let text = get("warning", |t| {
+        !matches!(t.trim_start().chars().next(), Some('<' | '{'))
+    })
+    .await?;
+    parse_news(&text)
 }
 
 pub async fn people() -> People {
-    match get("community.json").await {
-        Some(t) => serde_json::from_str(&t).unwrap_or_default(),
-        None => People::default(),
-    }
+    get("community.json", |t| {
+        serde_json::from_str::<serde_json::Value>(t)
+            .is_ok_and(|v| v.get("sponsors").is_some() || v.get("community").is_some())
+    })
+    .await
+    .and_then(|t| serde_json::from_str(&t).ok())
+    .unwrap_or_default()
 }
 
 /// Новый релиз Z.UST на GitHub: версия без "v" и ссылка на страницу загрузки.
@@ -124,23 +128,75 @@ pub struct Release {
     pub version: String,
     #[serde(rename = "html_url")]
     pub url: String,
+    /// Описание релиза ("что нового"), уже обычным текстом.
+    #[serde(rename = "body", default)]
+    pub notes: String,
+}
+
+/// Описание релиза с GitHub → текст для окна "Что нового": без таблицы загрузок,
+/// HTML и раздела "Скачать".
+pub fn release_notes(body: &str) -> String {
+    let mut text = String::new();
+    let mut rest = body;
+    // таблица с кнопками загрузки
+    while let Some(start) = rest.find("<table") {
+        text.push_str(&rest[..start]);
+        rest = match rest[start..].find("</table>") {
+            Some(end) => &rest[start + end + "</table>".len()..],
+            None => "",
+        };
+    }
+    text.push_str(rest);
+
+    let mut out = Vec::new();
+    let mut skip = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('#') {
+            skip = l
+                .trim_start_matches('#')
+                .trim()
+                .eq_ignore_ascii_case("скачать")
+                || l.to_lowercase().contains("скачать");
+        }
+        if skip || l.contains("SHA256SUMS") || l.starts_with('<') {
+            continue;
+        }
+        out.push(line);
+    }
+    let mut plain = plain_markdown(&out.join("\n"));
+    while plain.contains("\n\n\n") {
+        plain = plain.replace("\n\n\n", "\n\n");
+    }
+    // окно небольшое: слишком длинное описание обрезаем по строке
+    const LIMIT: usize = 4000;
+    if plain.len() > LIMIT {
+        let cut = plain
+            .char_indices()
+            .take_while(|(i, _)| *i < LIMIT)
+            .filter(|(_, c)| *c == '\n')
+            .last()
+            .map_or(0, |(i, _)| i);
+        plain.truncate(cut);
+        plain.push_str("\n…");
+    }
+    plain
 }
 
 /// Последний опубликованный релиз (черновики GitHub не отдаёт), если он новее `current`.
 pub async fn newer_release(current: &str) -> Option<Release> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
-        // без User-Agent GitHub API отвечает 403
-        .user_agent("Z.UST")
         .build()
         .ok()?;
-    let res = client
-        .get("https://api.github.com/repos/f1zzen/zust/releases/latest")
-        .send()
-        .await
-        .ok()?;
-    let mut r: Release = res.error_for_status().ok()?.json().await.ok()?;
+    let body = crate::mirror::fetch(&client, crate::mirror::latest_release(), |b| {
+        serde_json::from_slice::<Release>(b).is_ok()
+    })
+    .await
+    .ok()?;
+    let mut r: Release = serde_json::from_slice(&body).ok()?;
     r.version = r.version.trim_start_matches('v').to_string();
+    r.notes = release_notes(&r.notes);
     is_newer(&r.version, current).then_some(r)
 }
 
@@ -168,6 +224,15 @@ mod tests {
         assert!(is_newer("3.1", "3.0.5"));
         assert!(!is_newer("3.0.0", "3.0.0"));
         assert!(!is_newer("2.0.1", "3.0.0"));
+    }
+
+    #[test]
+    fn notes_drop_downloads() {
+        let body = "Небольшое обновление.\n\n### Скачать\n\n<table>\n<tr><td>x</td></tr>\n</table>\n\nПроверить: `SHA256SUMS.txt`.\n\n### Новое\n\n- **Свой цвет.** Любой.\n";
+        assert_eq!(
+            release_notes(body),
+            "Небольшое обновление.\n\nНовое\n\n• Свой цвет. Любой."
+        );
     }
 
     #[test]

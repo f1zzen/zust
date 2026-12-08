@@ -73,7 +73,7 @@
 sh Z.UST-linux.sh
 ```
 
-Установщик сам проверит систему и предложит поставить недостающее (`nftables`, `polkit`, а для TOR - `tor` и `obfs4proxy`). Нужен 64-битный дистрибутив на glibc 2.35+: Ubuntu 22.04, Debian 12, Fedora 36, Arch и новее. Удалить: `sh Z.UST-linux.sh --remove`.
+Установщик сам проверит систему и предложит поставить недостающее (`nftables`, `polkit`). TOR и мосты к нему уже внутри. Нужен 64-битный дистрибутив на glibc 2.35+: Ubuntu 22.04, Debian 12, Fedora 36, Arch и новее. Удалить: `sh Z.UST-linux.sh --remove`.
 
 **macOS 12 и новее** (Intel и Apple Silicon) - скачайте `Z.UST-macos.zip`, распакуйте и перетащите `Z.UST.app` в "Программы". Подписи Apple у программы нет, поэтому при первом запуске macOS её не откроет: зайдите в "Системные настройки" → "Конфиденциальность и безопасность" и нажмите "Всё равно открыть". TOR уже внутри, ставить ничего не нужно. Если zapret завис, выключить его можно так: `sudo launchctl bootout system/com.f1zzen.zust.zapret`.
 
@@ -114,7 +114,7 @@ sh Z.UST-linux.sh
 
 **На момент написании README реализация следующая:**
 
-+ При подключении запрашиваются мосты [(?)](https://support.torproject.org/ru/relays/getting-started/what-is-a-bridge/) для создания подключения. Берутся они как локально, так и с workers.dev (подробнее ниже)
++ При подключении запрашиваются мосты [(?)](https://support.torproject.org/ru/relays/getting-started/what-is-a-bridge/) для создания подключения. Берутся они как локально, так и с сервера Z.UST - api.f1zzen.lol (подробнее ниже)
 + Создается файл конфигурации `torrc` с параметрами для улучшенной скорости.
 + Создаётся попытка подключения и настройки. Если всё прошло успешно, то ура.
 
@@ -245,6 +245,8 @@ Z.UST в первую очередь претендует себя как при
 > Большая благодарность ребятам из [Tor Project](https://www.torproject.org/) (っ˘ω˘ς )
 
 > Ещё одна благодарность создателю [info.dns.malw.link](https://info.dns.malw.link/hosts) | [malware](https://malw.link/) за способ обхода через hosts! (☆ω☆)
+
+> Спасибо [mtproxy.bar](https://t.me/mtp4tg) за список прокси для Telegram! (๑˃ᴗ˂)ﻭ
 
 > Поддержать людей выше (или меня) можно тут: [malware](https://boosty.to/notmalware), [bol-van](https://boosty.to/notmalware), [Z.UST](https://boosty.to/zust/)
 

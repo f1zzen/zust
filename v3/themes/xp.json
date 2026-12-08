@@ -1,0 +1,27 @@
+{
+  "name": "XP",
+  "description": "retro . . .",
+  "base": "lite",
+  "dark": false,
+  "accent": "#000080",
+  "colors": {
+    "background": "#008080",
+    "surface": "#c0c0c0",
+    "surface-high": "#d4d0c8",
+    "on-surface": "#000000",
+    "on-surface-variant": "#404040",
+    "outline": "#808080",
+    "primary": "#000080",
+    "on-primary": "#ffffff",
+    "primary-container": "#a6caf0",
+    "on-primary-container": "#000040",
+    "success": "#008000",
+    "error": "#800000"
+  },
+  "radius": 1,
+  "font": "Tahoma",
+  "heading_font": "Tahoma",
+  "text_scale": 0.95,
+  "pill_buttons": false,
+  "card_border": 2
+}

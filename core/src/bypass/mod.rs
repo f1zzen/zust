@@ -1,4 +1,4 @@
-pub mod comss;
+pub mod dns;
 pub mod hosts;
 pub mod hotspot;
 pub mod proxies;

@@ -1,0 +1,29 @@
+{
+  "name": "Луна",
+  "description": "Слишком ярко. Слишком..",
+  "base": "warm",
+  "dark": false,
+  "accent": "#245edb",
+  "colors": {
+    "background": "#ece9d8",
+    "surface": "#ffffff",
+    "surface-high": "#f4f3ee",
+    "on-surface": "#000000",
+    "on-surface-variant": "#4d4d4d",
+    "outline": "#7f9db9",
+    "primary": "#245edb",
+    "on-primary": "#ffffff",
+    "primary-container": "#d6e2fb",
+    "on-primary-container": "#0c2f86",
+    "success": "#3c9a3c",
+    "error": "#c42b1c"
+  },
+  "radius": 3,
+  "font": "Tahoma",
+  "heading_font": "Trebuchet MS",
+  "text_scale": 0.95,
+  "pill_buttons": false,
+  "card_border": 1,
+  "panel_gradient": { "colors": ["#e4ecfc", "#a6bdee"] },
+  "bg_dim": 0
+}

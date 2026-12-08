@@ -5,10 +5,11 @@ import { MorphShape } from "@gen/morph.slint";
 import { Backend, Ui } from "globals.slint";
 import { ClassicHome, ClassicBackground, Dock, StrategyModal, ClassicStrategyItem } from "classic.slint";
 import { PowerButton } from "power.slint";
+import { WaveBackground } from "wave.slint";
 import { MarkOrScare } from "scare.slint";
 import { ProxyPage } from "proxy.slint";
 import { ZustTray } from "tray.slint";
-import { HostsDialog, LinkDialog, ListsDialog, AboutDialog, TestDialog, ColorDialog } from "dialogs.slint";
+import { HostsDialog, LinkDialog, ListsDialog, AboutDialog, TestDialog, ColorDialog, UpdateDialog, DiagDialog } from "dialogs.slint";
 import { Toasts } from "toasts.slint";
 
 // шрифты вшиваются в исполняемый файл - окно не ждёт загрузки и сети
@@ -57,7 +58,7 @@ component RailItem inherits Rectangle {
         Text {
             text: root.label;
             horizontal-alignment: center;
-            font-size: 12px;
+            font-size: 12px * Theme.text-scale;
             font-weight: root.active ? Theme.strong-weight + 100 : 500;
             color: root.active ? Theme.on-surface : Theme.on-surface-variant;
         }
@@ -95,7 +96,7 @@ component SideItem inherits Rectangle {
         Text {
             text: Theme.mono ? root.label.to-lowercase() : root.label;
             vertical-alignment: center;
-            font-size: 14px;
+            font-size: 14px * Theme.text-scale;
             font-weight: root.active ? 600 : 400;
             color: root.active && Theme.mono ? Theme.background
                 : root.active ? Theme.on-surface : Theme.on-surface-variant;
@@ -135,7 +136,7 @@ component HomePage inherits VerticalLayout {
         spacing: 8px;
         if Theme.warm: Text {
             text: "zapret";
-            font-size: 13px;
+            font-size: 13px * Theme.text-scale;
             letter-spacing: 1.5px;
             color: Theme.on-surface-variant;
         }
@@ -153,7 +154,7 @@ component HomePage inherits VerticalLayout {
             Text {
                 text: subline;
                 horizontal-alignment: text-align;
-                font-size: Theme.warm ? 15px : 14px;
+                font-size: (Theme.warm ? 15px : 14px) * Theme.text-scale;
                 color: Theme.on-surface-variant;
                 wrap: word-wrap;
                 max-width: 460px;
@@ -190,13 +191,13 @@ component HomePage inherits VerticalLayout {
                     Text {
                         text: Theme.mono ? "стратегия" : "Стратегия";
                         horizontal-alignment: center;
-                        font-size: 12px;
+                        font-size: 12px * Theme.text-scale;
                         color: Theme.on-surface-variant;
                     }
                     Text {
                         text: current;
                         horizontal-alignment: center;
-                        font-size: 16px;
+                        font-size: 16px * Theme.text-scale;
                         font-weight: Theme.strong-weight;
                         color: Theme.on-surface;
                         overflow: elide;
@@ -233,11 +234,24 @@ component HomePage inherits VerticalLayout {
         Chip { text: "hosts"; on: Backend.hosts; }
         Chip { text: "GameFilter"; on: Backend.game-filter; }
     }
+
+    HorizontalLayout {
+        alignment: align;
+        Btn {
+            text: Theme.mono ? "проверка сервисов" : "Проверка сервисов";
+            icon: Icons.info;
+            kind: "text";
+            clicked => {
+                Ui.dialog = 8;
+                Backend.diag-run();
+            }
+        }
+    }
 }
 
 component PageHeader inherits Text {
     font-family: Theme.heading-font;
-    font-size: Theme.warm ? 30px : 26px;
+    font-size: (Theme.warm ? 30px : 26px) * Theme.text-scale;
     font-weight: Theme.heading-weight;
     color: Theme.on-surface;
 }
@@ -257,7 +271,7 @@ component ConfigsPage inherits VerticalLayout {
     }
     Text {
         text: "Если сайт перестал открываться - выберите другую стратегию. Новые приходят автоматически.";
-        font-size: 13px;
+        font-size: 13px * Theme.text-scale;
         color: Theme.on-surface-variant;
         wrap: word-wrap;
     }
@@ -278,13 +292,13 @@ component ConfigsPage inherits VerticalLayout {
                         Text {
                             text: Backend.updates.length == 1 ? "Есть обновление стратегии"
                                 : "Есть обновления: " + Backend.updates.length + " стратегий";
-                            font-size: 14px;
+                            font-size: 14px * Theme.text-scale;
                             font-weight: Theme.strong-weight;
                             color: Theme.on-surface;
                         }
                         Text {
                             text: "Способы блокировки меняются - свежие стратегии обходят их лучше. Ваши собственные стратегии не трогаются.";
-                            font-size: 12px;
+                            font-size: 12px * Theme.text-scale;
                             color: Theme.on-surface-variant;
                             wrap: word-wrap;
                         }
@@ -316,7 +330,7 @@ component ConfigsPage inherits VerticalLayout {
                         text: "Не знаете, какую выбрать? Z.UST проверит все стратегии на Discord и YouTube и подскажет лучшую.";
                         horizontal-stretch: 1;
                         vertical-alignment: center;
-                        font-size: 13px;
+                        font-size: 13px * Theme.text-scale;
                         color: Theme.on-surface-variant;
                         wrap: word-wrap;
                     }
@@ -346,7 +360,7 @@ component ConfigsPage inherits VerticalLayout {
                         text: "Добавьте сайт, который zapret не обходит, или исключите тот, что из-за него перестал открываться.";
                         horizontal-stretch: 1;
                         vertical-alignment: center;
-                        font-size: 13px;
+                        font-size: 13px * Theme.text-scale;
                         color: Theme.on-surface-variant;
                         wrap: word-wrap;
                     }
@@ -389,7 +403,7 @@ component ConfigsPage inherits VerticalLayout {
                     : Backend.ipset == 1 ? "Правила по IP - для всех адресов. Обходит сильнее, но больше нагружает систему."
                     : Backend.ipset == 2 ? "Адреса из списка ipset-all.txt (Discord, Cloudflare и др.)."
                     : "Ваш список адресов из папки ipset-configs.";
-                font-size: 12px;
+                font-size: 12px * Theme.text-scale;
                 color: Theme.on-surface-variant;
                 wrap: word-wrap;
             }
@@ -439,7 +453,7 @@ component ConfigsPage inherits VerticalLayout {
                     Text {
                         text: name;
                         vertical-alignment: center;
-                        font-size: 14px;
+                        font-size: 14px * Theme.text-scale;
                         font-weight: sel ? 600 : 400;
                         color: sel ? (Theme.mono ? Theme.background : Theme.on-primary-container) : Theme.on-surface;
                     }
@@ -447,7 +461,7 @@ component ConfigsPage inherits VerticalLayout {
                     if sel: Text {
                         text: Backend.state == 2 ? "работает" : "выбрана";
                         vertical-alignment: center;
-                        font-size: 12px;
+                        font-size: 12px * Theme.text-scale;
                         color: Theme.mono ? Theme.background : Theme.on-primary-container;
                     }
                 }
@@ -484,8 +498,8 @@ component NavRow inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             spacing: 2px;
-            Text { text: root.title; font-size: 15px; color: Theme.on-surface; }
-            if root.hint != "": Text { text: root.hint; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+            Text { text: root.title; font-size: 15px * Theme.text-scale; color: Theme.on-surface; }
+            if root.hint != "": Text { text: root.hint; font-size: 12px * Theme.text-scale; color: Theme.on-surface-variant; overflow: elide; }
         }
         VerticalLayout {
             alignment: center;
@@ -521,19 +535,19 @@ component SettingsPage inherits ScrollView {
                 alignment: start;
                 padding: 18px;
                 spacing: 12px;
-                Text { text: "Тема"; color: Theme.on-surface; font-size: 15px; }
+                Text { text: "Тема"; color: Theme.on-surface; font-size: 15px * Theme.text-scale; }
                 Segmented {
-                    items: ["M3E", "Тёплая", "Моно", "Классика", "Лёгкая"];
+                    items: ["M3E", "Тёплая", "Моно", "Классика", "Лёгкая", "Волна"];
                     selected <=> Theme.style;
                     changed => { Backend.settings-changed(); }
                 }
-                Text { text: "Панель навигации"; color: Theme.on-surface; font-size: 15px; }
+                Text { text: "Панель навигации"; color: Theme.on-surface; font-size: 15px * Theme.text-scale; }
                 Segmented {
                     items: ["Слева", "Справа"];
                     selected <=> Theme.nav-side;
                     changed => { Backend.settings-changed(); }
                 }
-                Text { text: "Акцент"; color: Theme.on-surface; font-size: 15px; }
+                Text { text: "Акцент"; color: Theme.on-surface; font-size: 15px * Theme.text-scale; }
                 HorizontalLayout {
                     alignment: start;
                     spacing: 12px;
@@ -597,7 +611,7 @@ component SettingsPage inherits ScrollView {
                 alignment: start;
                 SettingRow {
                     title: "Свой стиль";
-                    hint: "Свои цвета, скругление и шрифт поверх выбранной темы";
+                    hint: "Свои цвета, шрифт, размер текста и фон поверх выбранной темы";
                     checked <=> Theme.custom;
                     toggled => { Backend.settings-changed(); }
                 }
@@ -620,7 +634,7 @@ component SettingsPage inherits ScrollView {
                             vertical-alignment: center;
                             text: row.name;
                             color: Theme.on-surface;
-                            font-size: 14px;
+                            font-size: 14px * Theme.text-scale;
                         }
                         if row.set: Btn {
                             text: "Как в теме";
@@ -643,7 +657,7 @@ component SettingsPage inherits ScrollView {
                             }
                         }
                     }
-                    Text { text: "Скругление"; color: Theme.on-surface; font-size: 14px; }
+                    Text { text: "Скругление"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
                     Segmented {
                         items: ["Как в теме", "Острое", "Мягкое", "Круглое"];
                         controlled: true;
@@ -653,7 +667,7 @@ component SettingsPage inherits ScrollView {
                             Backend.settings-changed();
                         }
                     }
-                    Text { text: "Шрифт"; color: Theme.on-surface; font-size: 14px; }
+                    Text { text: "Шрифт"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
                     Segmented {
                         items: ["Как в теме", "Onest", "Google Sans", "Plex Mono", "Lora", "Свой"];
                         controlled: true;
@@ -672,10 +686,40 @@ component SettingsPage inherits ScrollView {
                         text: "Свой шрифт: " + Backend.font-file + (Theme.c-font == "" || Theme.c-font == "Onest" || Theme.c-font == "Google Sans Flex"
                             || Theme.c-font == "IBM Plex Mono" || Theme.c-font == "Lora" ? " (выберите \"Свой\", чтобы включить)" : "");
                         color: Theme.on-surface-variant;
-                        font-size: 12px;
+                        font-size: 12px * Theme.text-scale;
                         wrap: word-wrap;
                     }
-                    Text { text: "Картинка фона"; color: Theme.on-surface; font-size: 14px; }
+                    Text { text: "Размер текста"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
+                    Segmented {
+                        items: ["Мельче", "Как в теме", "Крупнее", "Ещё крупнее"];
+                        controlled: true;
+                        selected: Theme.c-text-scale < 0.95 ? 0 : Theme.c-text-scale < 1.05 ? 1 : Theme.c-text-scale < 1.2 ? 2 : 3;
+                        changed(i) => {
+                            Theme.c-text-scale = i == 0 ? 0.9 : i == 1 ? 1 : i == 2 ? 1.12 : 1.25;
+                            Backend.settings-changed();
+                        }
+                    }
+                    Text { text: "Кнопки"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
+                    Segmented {
+                        items: ["Как в теме", "Круглые", "Со скруглением"];
+                        controlled: true;
+                        selected: Theme.c-pill + 1 == 0 ? 0 : Theme.c-pill == 1 ? 1 : 2;
+                        changed(i) => {
+                            Theme.c-pill = i == 0 ? -1 : i == 1 ? 1 : 0;
+                            Backend.settings-changed();
+                        }
+                    }
+                    Text { text: "Обводка карточек"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
+                    Segmented {
+                        items: ["Как в теме", "Нет", "Тонкая", "Толстая"];
+                        controlled: true;
+                        selected: Theme.c-card-border < 0 ? 0 : Theme.c-card-border == 0 ? 1 : Theme.c-card-border < 1.5px ? 2 : 3;
+                        changed(i) => {
+                            Theme.c-card-border = i == 0 ? -1px : i == 1 ? 0px : i == 2 ? 1px : 2px;
+                            Backend.settings-changed();
+                        }
+                    }
+                    Text { text: "Картинка фона"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
                     for slot in [
                         { key: "main", name: "Окно", img: Theme.bg-main },
                         { key: "panel", name: "Панель навигации", img: Theme.bg-panel },
@@ -701,12 +745,12 @@ component SettingsPage inherits ScrollView {
                             vertical-alignment: center;
                             text: slot.name;
                             color: Theme.on-surface;
-                            font-size: 14px;
+                            font-size: 14px * Theme.text-scale;
                         }
                         if slot.img.width > 0: Btn { text: "Убрать"; kind: "text"; clicked => { Backend.bg-clear(slot.key); } }
                         Btn { text: "Выбрать"; kind: "tonal"; clicked => { Backend.bg-pick(slot.key); } }
                     }
-                    if Theme.bg-main.width > 0 || Theme.bg-panel.width > 0: Text { text: "Затемнение картинки"; color: Theme.on-surface; font-size: 14px; }
+                    if Theme.bg-main.width > 0 || Theme.bg-panel.width > 0: Text { text: "Затемнение картинки"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
                     if Theme.bg-main.width > 0 || Theme.bg-panel.width > 0: Segmented {
                         items: ["Нет", "Слабое", "Среднее", "Сильное"];
                         controlled: true;
@@ -716,7 +760,19 @@ component SettingsPage inherits ScrollView {
                             Backend.settings-changed();
                         }
                     }
-                    if Backend.style-files.length > 0: Text { text: "Стили из файлов"; color: Theme.on-surface; font-size: 14px; }
+                    Text { text: "Готовые стили"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        for name[i] in Backend.style-presets: Chip {
+                            text: name;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Backend.preset-load(i); }
+                            }
+                        }
+                    }
+                    if Backend.style-files.length > 0: Text { text: "Стили из файлов"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
                     if Backend.style-files.length > 0: HorizontalLayout {
                         alignment: start;
                         spacing: 8px;
@@ -743,9 +799,9 @@ component SettingsPage inherits ScrollView {
                 alignment: start;
                 SettingRow {
                     title: "Тёмная тема";
-                    hint: Theme.classic ? "\"Классика\" всегда тёмная" : "";
+                    hint: Theme.classic ? "\"Классика\" всегда тёмная" : Theme.wave ? "\"Волна\" всегда тёмная" : "";
                     checked <=> Theme.dark;
-                    enabled: !Theme.classic;
+                    enabled: !Theme.classic && !Theme.wave;
                     toggled => { Backend.settings-changed(); }
                 }
                 SettingRow {
@@ -774,13 +830,13 @@ component SettingsPage inherits ScrollView {
                     text: "Сейчас: " + Backend.renderer + " · память: " + Backend.memory
                         + "\nИзменение применится после перезапуска Z.UST. \"Без видеокарты\" работает везде, даже без драйверов.";
                     color: Theme.on-surface-variant;
-                    font-size: 12px;
+                    font-size: 12px * Theme.text-scale;
                     wrap: word-wrap;
                 }
             }
         }
 
-        SectionTitle { text: Theme.mono ? "DNS OVERRIDE" : "DNS Override"; }
+        SectionTitle { text: "DNS"; }
         Card {
             HorizontalLayout {
                 padding: 18px;
@@ -788,11 +844,13 @@ component SettingsPage inherits ScrollView {
                 VerticalLayout {
                     alignment: center;
                     spacing: 2px;
-                    Text { text: "hosts"; font-size: 15px; color: Theme.on-surface; }
+                    Text { text: "DNS и hosts"; font-size: 15px * Theme.text-scale; color: Theme.on-surface; }
                     Text {
-                        text: Backend.hosts ? "Записи Z.UST уже есть в hosts. Можно поменять набор сайтов."
+                        text: Backend.dns-choice == 1 ? "Включён Comss.one DNS."
+                            : Backend.dns-choice == 2 ? "Включён dns.malw.link."
+                            : Backend.hosts ? "Записи Z.UST есть в hosts. Можно поменять набор сайтов или включить готовый DNS."
                             : "Gemini, ChatGPT, Spotify и другие сайты, которые не пускают из России.";
-                        font-size: 12px;
+                        font-size: 12px * Theme.text-scale;
                         color: Theme.on-surface-variant;
                         wrap: word-wrap;
                     }
@@ -852,13 +910,21 @@ component SettingsPage inherits ScrollView {
                     }
                     Text {
                         text: "Откроется страница загрузки на GitHub";
-                        font-size: 12px;
+                        font-size: 12px * Theme.text-scale;
                         color: Theme.on-surface-variant;
                     }
                 }
-                VerticalLayout {
-                    alignment: center;
-                    Btn { text: "Скачать"; kind: "filled"; clicked => { Backend.update-open(); } }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Btn { text: "Что нового"; kind: "text"; clicked => { Ui.dialog = 7; } }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn { text: "Скачать"; kind: "filled"; clicked => { Backend.update-open(); } }
+                    }
                 }
             }
         }
@@ -866,7 +932,7 @@ component SettingsPage inherits ScrollView {
             text: "Z.UST " + Backend.version;
             horizontal-alignment: center;
             color: Theme.on-surface-variant;
-            font-size: 12px;
+            font-size: 12px * Theme.text-scale;
         }
     }
 }
@@ -884,7 +950,7 @@ component LogsPage inherits VerticalLayout {
                 for line in Backend.logs: Text {
                     text: line;
                     font-family: "IBM Plex Mono";
-                    font-size: 12px;
+                    font-size: 12px * Theme.text-scale;
                     wrap: word-wrap;
                     color: Theme.on-surface-variant;
                 }
@@ -947,7 +1013,8 @@ component Nav inherits HorizontalLayout {
     }
     if Theme.sidebar: Rectangle {
         width: 220px;
-        background: Theme.warm ? Theme.surface : Theme.background;
+        // в "Волне" панель прозрачная - сквозь неё видно цвета
+        background: Theme.warm ? Theme.surface : Theme.wave ? #000000b3 : Theme.background;
         BgImage { width: parent.width; height: parent.height; source: Theme.bg-panel; }
         Rectangle {
             x: Theme.nav-right ? 0px : parent.width - 1px;
@@ -968,7 +1035,7 @@ component Nav inherits HorizontalLayout {
                     padding-bottom: 4px;
                     Text {
                         text: Backend.version;
-                        font-size: 11px;
+                        font-size: 11px * Theme.text-scale;
                         color: Theme.on-surface-variant;
                     }
                 }
@@ -994,13 +1061,22 @@ export component AppWindow inherits Window {
     min-height: 580px;
     background: Theme.background;
     default-font-family: Theme.font;
-    default-font-size: 14px;
+    default-font-size: 14px * Theme.text-scale;
     default-font-weight: Theme.body-weight;
+
+    // текст в буфер обмена (из Rust): у Slint буфер доступен только через поле ввода
+    public function copy-text(t: string) {
+        clip.text = t;
+        clip.select-all();
+        clip.copy();
+    }
+    clip := TextInput { visible: false; width: 0; height: 0; }
 
     property <[string]> labels: ["Главная", "Стратегии", "Прокси", "Настройки", "Логи"];
     property <[string]> icons: [Icons.home, Icons.list, Icons.globe, Icons.tune, Icons.terminal];
 
     if Theme.classic: ClassicBackground { }
+    if Theme.wave: WaveBackground { }
 
     HorizontalLayout {
         if !Theme.nav-right && !Theme.classic: Nav { labels: labels; icons: icons; }
@@ -1019,10 +1095,12 @@ export component AppWindow inherits Window {
                 // страницы стоят в ряд и сдвигаются, как слайдер в Zust 2
                 slider := Rectangle {
                     property <length> w: parent.width;
-                    x: -Ui.page * w;
+                    // анимируется номер страницы, а не x: иначе при изменении размера окна страницы "едут"
+                    property <float> pos: Ui.page;
+                    x: -pos * w;
                     width: w * 5;
                     height: parent.height;
-                    animate x { duration: Theme.motion ? 500ms : 0ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+                    animate pos { duration: Theme.motion ? 500ms : 0ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
                     Rectangle {
                         x: 0;
                         width: slider.w;
@@ -1081,13 +1159,13 @@ export component AppWindow inherits Window {
                 spacing: 2px;
                 Text {
                     text: "Добавить Z.UST в меню приложений?";
-                    font-size: 14px;
+                    font-size: 14px * Theme.text-scale;
                     font-weight: Theme.strong-weight;
                     color: Theme.on-surface;
                 }
                 Text {
                     text: "Тогда его можно найти в меню системы и лаунчерах. Убрать - в настройках.";
-                    font-size: 12px;
+                    font-size: 12px * Theme.text-scale;
                     color: Theme.on-surface-variant;
                     wrap: word-wrap;
                 }
@@ -1117,6 +1195,8 @@ export component AppWindow inherits Window {
     AboutDialog { }
     TestDialog { }
     ColorDialog { }
+    UpdateDialog { }
+    DiagDialog { }
 
     // "Классика": выбор стратегии в модальном окне, как в Zust 2
     if Theme.classic: StrategyModal { open: Ui.picker; }

@@ -1,17 +1,19 @@
 //! Связь интерфейса с ядром: долгое - на tokio, результат - в главный поток через `upgrade_in_event_loop`.
 
 use crate::notify::{self, Kind};
-use crate::{AppWindow, Backend, Config, HostsCategory, LinkRow, Person, ProxyItem, TestItem, Ui};
+use crate::{
+    AppWindow, Backend, Config, DiagItem, HostsCategory, LinkRow, Person, ProxyItem, TestItem, Ui,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
-use zust_core::bypass::comss::Comss;
+use zust_core::bypass::dns::{Dns, PROVIDERS};
 use zust_core::bypass::hosts::Hosts;
 use zust_core::bypass::hotspot::HotSpot;
-use zust_core::bypass::proxies::Proxies;
+use zust_core::bypass::proxies::{ListedProxy, Proxies};
 use zust_core::bypass::tor::Tor;
 use zust_core::bypass::zapret::{TestRow, UserList, Zapret};
 use zust_core::{Hub, hub, info, logger, platform, settings};
@@ -75,6 +77,20 @@ fn open_link(url: &str) {
     }
 }
 
+/// Ссылка на прокси для Telegram. Открыть её система может не у всех (Telegram из магазина,
+/// другой пользователь с правами администратора), поэтому ссылка заодно копируется:
+/// её можно вставить в любой чат Telegram и нажать там.
+fn open_tg(weak: &Weak<AppWindow>, link: &str) {
+    open_link(link);
+    let Some(ui) = weak.upgrade() else { return };
+    ui.invoke_copy_text(link.replacen("tg://", "https://t.me/", 1).into());
+    notify::toast(
+        &ui,
+        Kind::Info,
+        "Открываю Telegram. Не открылся? Ссылка скопирована: вставьте её в любой чат Telegram и нажмите",
+    );
+}
+
 // ---------- состояние интерфейса (только главный поток) ----------
 
 #[derive(Default)]
@@ -83,7 +99,7 @@ struct State {
     /// Файлы стратегий (`general.zapret`), в том же порядке, что и Backend.strategies.
     files: Vec<String>,
     /// Ссылки на прокси (tg://proxy?...), в том же порядке, что и Backend.proxies.
-    proxy_links: Vec<String>,
+    proxies: Vec<ListedProxy>,
     started_at: Option<Instant>,
     core: settings::Settings,
     /// Значения ipset (none / any / ipset-all.txt / свои файлы), как Backend.ipsets.
@@ -115,6 +131,9 @@ enum LinkAction {
         game_filter: Option<bool>,
     },
     Restore,
+    Style {
+        url: String,
+    },
 }
 
 thread_local! {
@@ -237,6 +256,7 @@ pub fn connect(ui: &AppWindow, cfg: Config) -> Vec<Timer> {
     connect_links(ui);
     connect_tor(ui);
     connect_proxies(ui);
+    connect_diag(ui);
     startup(ui);
 
     // ---- таймеры ----
@@ -1013,7 +1033,7 @@ fn connect_tor(ui: &AppWindow) {
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     let b = ui.global::<Backend>();
                     // пользователь уже нажал "стоп" - результат запуска не нужен
-                    if b.get_tor_state() != 1 {
+                    if b.get_tor_state() != 1 || r.as_ref().is_err_and(|e| e == "interrupted") {
                         return;
                     }
                     match r {
@@ -1029,12 +1049,10 @@ fn connect_tor(ui: &AppWindow) {
                         Err(e) => {
                             b.set_tor_state(0);
                             b.set_tor_progress(0);
-                            if e != "interrupted" {
-                                b.set_tor_log(format!("Ошибка: {e}").into());
-                                log(format!("[TOR] не запустился: {e}"));
-                                notify::show(&ui, Kind::Error, format!("TOR не подключился: {e}"));
-                                rt().spawn_blocking(Tor::stop);
-                            }
+                            b.set_tor_log(format!("Ошибка: {e}").into());
+                            log(format!("[TOR] не запустился: {e}"));
+                            notify::show(&ui, Kind::Error, format!("TOR не подключился: {e}"));
+                            rt().spawn_blocking(Tor::stop);
                         }
                     }
                 });
@@ -1054,7 +1072,10 @@ fn connect_tor(ui: &AppWindow) {
             }
         }
     });
-    be.on_tg_connect_local(|| open_link(TG_LOCAL));
+    be.on_tg_connect_local({
+        let weak = ui.as_weak();
+        move || open_tg(&weak, TG_LOCAL)
+    });
     be.on_hotspot_toggle({
         let weak = ui.as_weak();
         move || {
@@ -1128,75 +1149,78 @@ fn proxy_address(link: &str) -> String {
         .unwrap_or_else(|| link.to_string())
 }
 
+fn proxy_item(p: &ListedProxy) -> ProxyItem {
+    ProxyItem {
+        country: p.country.as_str().into(),
+        address: proxy_address(&p.link).into(),
+    }
+}
+
+// ---------- "Проверка сервисов" ----------
+
+fn connect_diag(ui: &AppWindow) {
+    ui.global::<Backend>().on_diag_run({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let b = ui.global::<Backend>();
+            if b.get_diag_running() {
+                return;
+            }
+            b.set_diag_running(true);
+            b.set_diag_items(ModelRc::default());
+            let weak = weak.clone();
+            spawn(async move {
+                let checks = zust_core::diag::run().await;
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    let items: Vec<DiagItem> = checks
+                        .into_iter()
+                        .map(|c| DiagItem {
+                            service: c.service.into(),
+                            ok: c.ok,
+                        })
+                        .collect();
+                    let failed = items.iter().filter(|i| !i.ok).count();
+                    log(format!(
+                        "Проверка сервисов: не открываются {failed} из {}",
+                        items.len()
+                    ));
+                    let b = ui.global::<Backend>();
+                    b.set_diag_items(ModelRc::new(VecModel::from(items)));
+                    b.set_diag_running(false);
+                });
+            });
+        }
+    });
+}
+
 fn connect_proxies(ui: &AppWindow) {
     let be = ui.global::<Backend>();
     let model = Rc::new(VecModel::<ProxyItem>::default());
     be.set_proxies(ModelRc::from(model.clone()));
 
-    // список прокси - из gist, как в Zust 2; после загрузки сразу проверяем пинг
+    // список прокси - с mtproxy.bar, уже оценённый их ботом; пинг не меряем:
+    // за VPN в режиме TUN он всегда 1 мс
     let weak = ui.as_weak();
     spawn(async move {
-        let list = Proxies::get_proxy_list().await.map_err(|e| e.to_string());
+        let list = Proxies::get_proxy_list().await;
         let _ = weak.upgrade_in_event_loop(move |ui| match list {
-            Ok(links) => {
-                let items: Vec<ProxyItem> = links
-                    .iter()
-                    .map(|l| ProxyItem {
-                        country: "··".into(),
-                        address: proxy_address(l).into(),
-                        ping: 0,
-                    })
-                    .collect();
-                with_state(|s| s.proxy_links = links);
+            Ok(list) => {
+                let items: Vec<ProxyItem> = list.iter().map(proxy_item).collect();
+                with_state(|s| s.proxies = list);
                 ui.global::<Backend>()
                     .set_proxies(ModelRc::new(VecModel::from(items)));
-                ui.global::<Backend>().invoke_proxies_check();
             }
             Err(e) => log(format!("Список прокси не загружен: {e}")),
         });
     });
 
-    be.on_proxies_check({
+    be.on_proxy_connect({
         let weak = ui.as_weak();
-        move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let links = with_state(|s| s.proxy_links.clone());
-            if links.is_empty() {
-                return;
+        move |i| {
+            if let Some(link) = with_state(|s| s.proxies.get(i as usize).map(|p| p.link.clone())) {
+                open_tg(&weak, &link);
             }
-            ui.global::<Backend>().set_proxies_checking(true);
-            let weak = weak.clone();
-            spawn(async move {
-                let checks = links.iter().map(|l| Proxies::check_proxy_ping(l, hub()));
-                let results = futures::future::join_all(checks).await;
-                let results: Vec<Option<(i32, String)>> = results
-                    .into_iter()
-                    .map(|r| r.map(|p| (p.ping.min(9999) as i32, p.country_code)))
-                    .collect();
-                let _ = weak.upgrade_in_event_loop(move |ui| {
-                    let b = ui.global::<Backend>();
-                    let model = b.get_proxies();
-                    for (i, r) in results.into_iter().enumerate() {
-                        let Some(mut item) = model.row_data(i) else {
-                            continue;
-                        };
-                        match r {
-                            Some((ping, country)) => {
-                                item.ping = ping.max(1);
-                                item.country = country.into();
-                            }
-                            None => item.ping = -1,
-                        }
-                        model.set_row_data(i, item);
-                    }
-                    b.set_proxies_checking(false);
-                });
-            });
-        }
-    });
-    be.on_proxy_connect(|i| {
-        if let Some(link) = with_state(|s| s.proxy_links.get(i as usize).cloned()) {
-            open_link(&link);
         }
     });
 }
@@ -1319,17 +1343,35 @@ fn check_app_update(ui: &AppWindow) {
         };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             log(format!("Доступна новая версия Z.UST: v{}", r.version));
-            notify::show(
-                &ui,
-                Kind::Info,
-                format!(
-                    "Вышла новая версия Z.UST: v{}. Скачать можно в Настройках",
-                    r.version
-                ),
-            );
             let b = ui.global::<Backend>();
-            b.set_update_version(r.version.into());
-            b.on_update_open(move || open_link(&r.url));
+            b.set_update_version(r.version.as_str().into());
+            b.set_update_notes(r.notes.into());
+            // сразу файл под систему, а не страница релиза
+            let file = if cfg!(windows) {
+                "Z.UST-setup.exe"
+            } else if cfg!(target_os = "macos") {
+                "Z.UST-macos.zip"
+            } else {
+                "Z.UST-linux.sh"
+            };
+            let url = zust_core::mirror::release_download(file);
+            b.on_update_open(move || open_link(&url));
+            // "Что нового" само открывается один раз на версию, дальше - только напоминание
+            let seen = with_state(|s| s.cfg.update_seen.clone());
+            let g = ui.global::<Ui>();
+            if seen.as_deref() != Some(r.version.as_str()) && g.get_dialog() == 0 {
+                update_cfg(|c| c.update_seen = Some(r.version.clone()));
+                g.set_dialog(7);
+            } else {
+                notify::show(
+                    &ui,
+                    Kind::Info,
+                    format!(
+                        "Вышла новая версия Z.UST: v{}. Скачать можно в Настройках",
+                        r.version
+                    ),
+                );
+            }
         });
     });
 }
@@ -1435,38 +1477,96 @@ fn restart_zapret(ui: &AppWindow) {
     });
 }
 
-fn connect_hosts(ui: &AppWindow) {
-    let be = ui.global::<Backend>();
-    be.on_comss_toggle({
-        let weak = ui.as_weak();
-        move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let b = ui.global::<Backend>();
-            if b.get_comss_busy() {
+/// Адреса в списках hosts меняются (их блокируют и переносят). Вскоре после запуска
+/// и потом раз в несколько часов сверяем установленные категории со свежими списками.
+fn refresh_hosts(ui: &AppWindow) {
+    let weak = ui.as_weak();
+    spawn(async move {
+        let mut wait = std::time::Duration::from_secs(12);
+        loop {
+            tokio::time::sleep(wait).await;
+            wait = std::time::Duration::from_secs(6 * 3600);
+            let Ok(Some(body)) = Hosts::outdated(&zust_core::Hub::silent()).await else {
+                continue;
+            };
+            // Windows: права уже есть, обновляем молча. На Linux и macOS запись hosts
+            // спрашивает пароль - без спроса окно с паролем не показываем.
+            #[cfg(windows)]
+            {
+                let r = tokio::task::spawn_blocking(move || Hosts::write(&hub(), &body)).await;
+                let _ = weak.upgrade_in_event_loop(move |ui| match r {
+                    Ok(Ok(())) => {
+                        log("hosts: адреса обновлены по свежим спискам");
+                        notify::toast(&ui, Kind::Info, "Адреса в hosts обновлены");
+                        let on = !Hosts::get_installed_categories().is_empty();
+                        ui.global::<Backend>().set_hosts(on);
+                    }
+                    Ok(Err(e)) => log(format!("hosts: не удалось обновить адреса: {e}")),
+                    Err(_) => {}
+                });
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = body;
+                let _ = weak.upgrade_in_event_loop(|ui| {
+                    log("hosts: адреса в списках изменились");
+                    notify::show(
+                        &ui,
+                        Kind::Info,
+                        "Адреса в hosts устарели. Откройте \"DNS\" и нажмите \"Применить\"",
+                    );
+                });
+                // напоминаем один раз за запуск
                 return;
             }
-            // переключатель уже сменил значение
-            let enable = b.get_comss();
-            b.set_comss_busy(true);
+        }
+    });
+}
+
+/// Какой из готовых DNS стоит в системе: 0 - никакой, дальше по порядку PROVIDERS.
+fn dns_choice() -> i32 {
+    Dns::current()
+        .and_then(|cur| PROVIDERS.iter().position(|p| p.id == cur.id))
+        .map_or(0, |i| i as i32 + 1)
+}
+
+fn connect_hosts(ui: &AppWindow) {
+    let be = ui.global::<Backend>();
+    blocking(&ui.as_weak(), dns_choice, |ui, now| {
+        ui.global::<Backend>().set_dns_choice(now);
+    });
+    refresh_hosts(ui);
+    be.on_dns_set({
+        let weak = ui.as_weak();
+        move |choice| {
+            let Some(ui) = weak.upgrade() else { return };
+            let b = ui.global::<Backend>();
+            if b.get_dns_busy() {
+                return;
+            }
+            let target = PROVIDERS
+                .get((choice - 1).max(0) as usize)
+                .filter(|_| choice > 0);
+            b.set_dns_busy(true);
+            b.set_dns_choice(choice);
             blocking(
                 &weak,
-                move || (Comss::set(enable), Comss::is_enabled()),
-                move |ui, (r, on)| {
+                move || (Dns::set(target.map(|p| p.id)), dns_choice()),
+                move |ui, (r, now)| {
                     let b = ui.global::<Backend>();
-                    b.set_comss_busy(false);
-                    b.set_comss(on);
+                    b.set_dns_busy(false);
+                    b.set_dns_choice(now);
                     match r {
-                        Ok(()) if on == enable => {
-                            let text = if on {
-                                "Comss.one DNS включён"
-                            } else {
-                                "Прежние DNS возвращены"
+                        Ok(()) if now == choice => {
+                            let text = match target {
+                                Some(p) => format!("{} включён", p.name),
+                                None => "Прежние DNS возвращены".into(),
                             };
-                            log(text);
+                            log(&text);
                             notify::toast(&ui, Kind::Ok, text);
                         }
                         Ok(()) => {
-                            log("Comss.one DNS: настройки не применились");
+                            log("DNS: настройки не применились");
                             notify::show(
                                 &ui,
                                 Kind::Error,
@@ -1474,7 +1574,7 @@ fn connect_hosts(ui: &AppWindow) {
                             );
                         }
                         Err(e) => {
-                            log(format!("Comss.one DNS: {e}"));
+                            log(format!("DNS: {e}"));
                             notify::show(&ui, Kind::Error, format!("Не удалось изменить DNS: {e}"));
                         }
                     }
@@ -1490,8 +1590,8 @@ fn connect_hosts(ui: &AppWindow) {
             ui.global::<Ui>().set_dialog(1);
             b.set_hosts_error("".into());
             b.set_hosts_loading(true);
-            blocking(&weak, Comss::is_enabled, |ui, on| {
-                ui.global::<Backend>().set_comss(on);
+            blocking(&weak, dns_choice, |ui, now| {
+                ui.global::<Backend>().set_dns_choice(now);
             });
             let weak = weak.clone();
             spawn(async move {
@@ -1692,6 +1792,20 @@ pub fn handle_link(ui: &AppWindow, link: &str) {
                 },
             )
         }
+        "style" => {
+            let Some(src) = get("url") else {
+                log("zust://style: нет адреса файла");
+                return;
+            };
+            (
+                "Установить стиль",
+                "Стиль оформления скачается по ссылке и сразу применится. Вернуть прежний вид можно в настройках интерфейса.",
+                "Установить",
+                false,
+                vec![row("Источник", src.clone(), src.starts_with("https://"))],
+                LinkAction::Style { url: src },
+            )
+        }
         "configure_zapret" => {
             let Some(strategy) = get("strategy") else {
                 log("zust://configure_zapret: нет стратегии");
@@ -1851,6 +1965,29 @@ fn connect_links(ui: &AppWindow) {
                                     {
                                         start_zapret(&ui);
                                     }
+                                }
+                                Err(e) => {
+                                    b.set_link_text(format!("Не получилось: {e}").into());
+                                    b.set_link_danger(true);
+                                }
+                            }
+                        });
+                    });
+                }
+                LinkAction::Style { url } => {
+                    b.set_link_busy(true);
+                    let weak = weak.clone();
+                    spawn(async move {
+                        let r = crate::styles::install(url).await;
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            let b = ui.global::<Backend>();
+                            b.set_link_busy(false);
+                            match r.and_then(|path| crate::styles::installed(&ui, &path)) {
+                                Ok(()) => {
+                                    log("Стиль из ссылки установлен");
+                                    notify::toast(&ui, Kind::Ok, "Стиль установлен");
+                                    ui.global::<Ui>().set_dialog(0);
+                                    with_state(|s| s.pending = None);
                                 }
                                 Err(e) => {
                                     b.set_link_text(format!("Не получилось: {e}").into());

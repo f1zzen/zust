@@ -233,6 +233,16 @@ pub fn set_dns(servers: &[&str], doh: &str, backup: &std::path::Path) -> Result<
 /// Вернуть DNS, сохранённые `set_dns`, на адаптерах, где сейчас стоит `marker`.
 pub fn restore_dns(backup: &std::path::Path, marker: &str) -> Result<(), String> {
     let saved = std::fs::read_to_string(backup).unwrap_or_else(|_| "{}".into());
+    // файл лежит в папке пользователя, а скрипт идёт от администратора: пропускаем только
+    // то, что бывает в {"guid":"адреса"} (PowerShell считает кавычкой и "умные" апострофы)
+    let saved = if saved
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "{}\":,.- []\r\n".contains(c))
+    {
+        saved
+    } else {
+        "{}".into()
+    };
     let script = format!(
         "$ErrorActionPreference = 'Stop'; $saved = ConvertFrom-Json '{json}'; \
          foreach ($a in Get-NetAdapter) {{ \

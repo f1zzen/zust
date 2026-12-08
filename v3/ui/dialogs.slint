@@ -26,7 +26,7 @@ component Dialog inherits Rectangle {
         width: min(560px, root.width - 32px);
         height: min(root.box-height, root.height - 32px);
         border-radius: Theme.classic ? 24px : Theme.radius-l;
-        background: Theme.classic ? #0d0d12 : Theme.surface;
+        background: Theme.classic ? #0d0d12 : Theme.wave ? #0d0d0df5 : Theme.surface;
         border-width: 1px;
         border-color: Theme.classic ? #ffffff0d : Theme.outline;
         clip: true;
@@ -42,13 +42,13 @@ component Dialog inherits Rectangle {
                 Text {
                     text: root.title;
                     font-family: Theme.heading-font;
-                    font-size: Theme.warm ? 24px : 20px;
+                    font-size: (Theme.warm ? 24px : 20px) * Theme.text-scale;
                     font-weight: Theme.heading-weight;
                     color: Theme.classic ? #ffffff : Theme.on-surface;
                 }
                 if root.subtitle != "": Text {
                     text: root.subtitle;
-                    font-size: 13px;
+                    font-size: 13px * Theme.text-scale;
                     color: Theme.classic ? #ffffff66 : Theme.on-surface-variant;
                     wrap: word-wrap;
                 }
@@ -79,21 +79,21 @@ component CheckRow inherits Rectangle {
                 border-width: root.item.selected ? 0px : 2px;
                 border-color: Theme.on-surface-variant;
                 animate background { duration: Theme.fast; }
-                if root.item.selected: Text { text: "✓"; color: Theme.on-primary; font-size: 13px; font-weight: 700; }
+                if root.item.selected: Text { text: "✓"; color: Theme.on-primary; font-size: 13px * Theme.text-scale; font-weight: 700; }
             }
         }
         Text {
             text: root.item.name;
             horizontal-stretch: 1;
             vertical-alignment: center;
-            font-size: 14px;
+            font-size: 14px * Theme.text-scale;
             color: Theme.on-surface;
             overflow: elide;
         }
         Text {
             text: root.item.count + " зап.";
             vertical-alignment: center;
-            font-size: 12px;
+            font-size: 12px * Theme.text-scale;
             color: Theme.on-surface-variant;
         }
     }
@@ -103,47 +103,72 @@ component CheckRow inherits Rectangle {
     }
 }
 
+component DnsRow inherits HorizontalLayout {
+    in property <int> index;
+    in property <string> name;
+    in property <string> hint;
+    padding: 12px;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.name;
+            font-size: 14px * Theme.text-scale;
+            font-weight: Theme.strong-weight;
+            color: Theme.on-surface;
+        }
+        Text {
+            text: root.hint;
+            font-size: 12px * Theme.text-scale;
+            color: Theme.on-surface-variant;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Switch {
+            controlled: true;
+            checked: Backend.dns-choice == root.index;
+            enabled: !Backend.dns-busy;
+            toggled(on) => { Backend.dns-set(on ? root.index : 0); }
+        }
+    }
+}
+
 export component HostsDialog inherits Dialog {
     open: Ui.dialog == 1;
     closable: !Backend.hosts-saving;
-    title: "DNS Override (hosts)";
-    subtitle: "Сайты, которые блокируют вход из России (Gemini, ChatGPT, Spotify…), откроются через подменённые адреса. "
-        + "Списки: dns.malw.link и flowseal" + (Backend.hosts-date != "" ? " · обновлены " + Backend.hosts-date : "") + ".";
+    box-height: 600px;
+    title: "DNS";
+    subtitle: "Открывает сайты, которые не пускают из России: Gemini, ChatGPT, Spotify и другие. "
+        + "Проще всего включить готовый DNS-сервер. Записи в hosts - для отдельных сайтов и для Discord.";
 
     Rectangle {
-        height: comss-row.preferred-height;
+        height: dns-rows.preferred-height;
         border-radius: Theme.radius-s;
         background: Theme.classic ? #ffffff08 : Theme.surface-high;
-        comss-row := HorizontalLayout {
-            padding: 12px;
-            spacing: 12px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 2px;
-                Text {
-                    text: "Comss.one DNS";
-                    font-size: 14px;
-                    font-weight: Theme.strong-weight;
-                    color: Theme.on-surface;
-                }
-                Text {
-                    text: Backend.comss-busy ? "Меняем DNS…"
-                        : "Системный DNS от comss.one: открывает ChatGPT, Claude, Copilot и др., режет рекламу. Можно вместе со списками ниже.";
-                    font-size: 12px;
-                    color: Theme.on-surface-variant;
-                    wrap: word-wrap;
-                }
+        dns-rows := VerticalLayout {
+            DnsRow {
+                index: 1;
+                name: "Comss.one DNS";
+                hint: Backend.dns-busy ? "Меняем DNS…" : "ChatGPT, Claude, Copilot и др., режет рекламу.";
             }
-            VerticalLayout {
-                alignment: center;
-                Switch {
-                    checked <=> Backend.comss;
-                    enabled: !Backend.comss-busy;
-                    toggled => { Backend.comss-toggle(); }
-                }
+            Rectangle { height: 1px; background: Theme.outline; }
+            DnsRow {
+                index: 2;
+                name: "dns.malw.link";
+                hint: Backend.dns-busy ? "Меняем DNS…" : "Gemini, ChatGPT, Spotify, Twitch 1080p и др., режет рекламу.";
             }
         }
+    }
+    Text {
+        text: "Записи в hosts" + (Backend.hosts-date != "" ? " · списки от " + Backend.hosts-date : "")
+            + ". Z.UST сам обновляет адреса, когда они меняются.";
+        font-size: 12px * Theme.text-scale;
+        color: Theme.classic ? #ffffff66 : Theme.on-surface-variant;
+        wrap: word-wrap;
     }
     if Backend.hosts-loading: Text {
         text: "Загрузка списков…";
@@ -165,7 +190,7 @@ export component HostsDialog inherits Dialog {
     }
     if Backend.hosts-error != "": Text {
         text: Backend.hosts-error;
-        font-size: 12px;
+        font-size: 12px * Theme.text-scale;
         color: Theme.error;
         wrap: word-wrap;
     }
@@ -219,14 +244,14 @@ export component LinkDialog inherits Dialog {
                     spacing: 2px;
                     Text {
                         text: r.label.to-uppercase();
-                        font-size: 10px;
+                        font-size: 10px * Theme.text-scale;
                         letter-spacing: 1px;
                         font-weight: 700;
                         color: Theme.on-surface-variant;
                     }
                     Text {
                         text: r.value == "" ? "-" : r.value;
-                        font-size: 14px;
+                        font-size: 14px * Theme.text-scale;
                         color: Theme.on-surface;
                         wrap: word-wrap;
                     }
@@ -235,14 +260,14 @@ export component LinkDialog inherits Dialog {
                     text: "не найдено";
                     vertical-alignment: center;
                     horizontal-stretch: 0;
-                    font-size: 12px;
+                    font-size: 12px * Theme.text-scale;
                     color: Theme.error;
                 }
             }
         }
         Text {
             text: Backend.link-text;
-            font-size: 13px;
+            font-size: 13px * Theme.text-scale;
             color: Backend.link-danger ? Theme.error : Theme.on-surface-variant;
             wrap: word-wrap;
         }
@@ -293,7 +318,7 @@ export component ListsDialog inherits Dialog {
                 width: parent.width - 32px;
                 height: parent.height;
                 vertical-alignment: center;
-                font-size: 14px;
+                font-size: 14px * Theme.text-scale;
                 color: Theme.classic ? #ffffff : Theme.on-surface;
                 single-line: true;
                 accepted => { if Backend.lists-add(self.text) { self.text = ""; } }
@@ -303,7 +328,7 @@ export component ListsDialog inherits Dialog {
                 height: parent.height;
                 vertical-alignment: center;
                 text: Backend.lists-tab == 2 ? "1.2.3.4 или 1.2.3.0/24" : "example.com или ссылка на сайт";
-                font-size: 14px;
+                font-size: 14px * Theme.text-scale;
                 color: Theme.on-surface-variant.transparentize(40%);
             }
         }
@@ -316,7 +341,7 @@ export component ListsDialog inherits Dialog {
     }
     if Backend.lists-error != "": Text {
         text: Backend.lists-error;
-        font-size: 12px;
+        font-size: 12px * Theme.text-scale;
         color: Theme.error;
         wrap: word-wrap;
     }
@@ -344,7 +369,7 @@ export component ListsDialog inherits Dialog {
                         text: e;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
-                        font-size: 14px;
+                        font-size: 14px * Theme.text-scale;
                         color: Theme.classic ? #ffffff : Theme.on-surface;
                         overflow: elide;
                     }
@@ -406,7 +431,7 @@ component PersonCard inherits Rectangle {
         Text {
             text: root.person.name;
             horizontal-alignment: center;
-            font-size: 14px;
+            font-size: 14px * Theme.text-scale;
             font-weight: Theme.strong-weight;
             color: Theme.classic ? #ffffffcc : Theme.on-surface;
             overflow: elide;
@@ -414,7 +439,7 @@ component PersonCard inherits Rectangle {
         if root.person.note != "": Text {
             text: root.person.note;
             horizontal-alignment: center;
-            font-size: 12px;
+            font-size: 12px * Theme.text-scale;
             color: Theme.primary;
             overflow: elide;
         }
@@ -439,7 +464,7 @@ export component AboutDialog inherits Dialog {
             alignment: start;
             Text {
                 text: Backend.news-body != "" ? Backend.news-body : "Новостей пока нет. Следите за ТГК!";
-                font-size: 14px;
+                font-size: 14px * Theme.text-scale;
                 color: Theme.classic ? #ffffffcc : Theme.on-surface;
                 wrap: word-wrap;
             }
@@ -506,14 +531,14 @@ component TestRowItem inherits Rectangle {
             spacing: 2px;
             Text {
                 text: root.item.name;
-                font-size: 14px;
+                font-size: 14px * Theme.text-scale;
                 font-weight: root.item.best ? 600 : 400;
                 color: root.item.best ? Theme.on-primary-container : Theme.on-surface;
                 overflow: elide;
             }
             Text {
                 text: root.item.detail;
-                font-size: 11px;
+                font-size: 11px * Theme.text-scale;
                 color: root.item.failed ? Theme.error
                     : root.item.best ? Theme.on-primary-container : Theme.on-surface-variant;
                 overflow: elide;
@@ -523,7 +548,7 @@ component TestRowItem inherits Rectangle {
             alignment: center;
             Text {
                 text: ta.has-hover && root.interactive ? "выбрать" : root.item.best ? "лучшая · " + root.item.score : root.item.score;
-                font-size: 13px;
+                font-size: 13px * Theme.text-scale;
                 font-weight: Theme.strong-weight;
                 color: root.item.best ? Theme.on-primary-container : Theme.on-surface-variant;
             }
@@ -548,7 +573,7 @@ export component TestDialog inherits Dialog {
         spacing: 8px;
         Text {
             text: Backend.test-status;
-            font-size: 13px;
+            font-size: 13px * Theme.text-scale;
             color: Theme.on-surface;
             wrap: word-wrap;
         }
@@ -736,7 +761,7 @@ export component ColorDialog inherits Dialog {
                 width: parent.width - 32px;
                 height: parent.height;
                 vertical-alignment: center;
-                font-size: 14px;
+                font-size: 14px * Theme.text-scale;
                 color: Theme.classic ? #ffffff : Theme.on-surface;
                 single-line: true;
                 edited => {
@@ -763,6 +788,101 @@ export component ColorDialog inherits Dialog {
             text: "Готово";
             clicked => {
                 Backend.settings-changed();
+                Backend.dialog-close();
+            }
+        }
+    }
+}
+
+// "Проверка сервисов": какие сервисы открываются, а какие нет
+export component DiagDialog inherits Dialog {
+    open: Ui.dialog == 8;
+    box-height: 560px;
+    title: "Проверка сервисов";
+    subtitle: "Открываются ли популярные сервисы прямо сейчас.";
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            if Backend.diag-running && Backend.diag-items.length == 0: Text {
+                text: "Проверяю…";
+                font-size: 13px * Theme.text-scale;
+                color: Theme.on-surface-variant;
+            }
+            for d in Backend.diag-items: HorizontalLayout {
+                spacing: 12px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: d.ok ? Theme.success : Theme.error;
+                    }
+                }
+                Text {
+                    text: d.service;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    font-size: 14px * Theme.text-scale;
+                    font-weight: Theme.strong-weight;
+                    color: Theme.on-surface;
+                }
+                Text {
+                    text: d.ok ? "Работает" : "Не работает";
+                    vertical-alignment: center;
+                    font-size: 13px * Theme.text-scale;
+                    color: d.ok ? Theme.on-surface-variant : Theme.error;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Btn { text: "Закрыть"; kind: "outline"; clicked => { Backend.dialog-close(); } }
+        Btn {
+            text: Backend.diag-running ? "Проверяю…" : "Проверить снова";
+            icon: Icons.refresh;
+            kind: "filled";
+            enabled: !Backend.diag-running;
+            clicked => { Backend.diag-run(); }
+        }
+    }
+}
+
+export component UpdateDialog inherits Dialog {
+    open: Ui.dialog == 7;
+    box-height: 520px;
+    title: "Что нового в v" + Backend.update-version;
+    subtitle: "Вышла новая версия Z.UST.";
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            padding-right: 12px;
+            Text {
+                text: Backend.update-notes != "" ? Backend.update-notes : "Описание не загрузилось. Его можно прочитать на странице загрузки.";
+                font-size: 13px * Theme.text-scale;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Rectangle { }
+        Btn { text: "Позже"; kind: "outline"; clicked => { Backend.dialog-close(); } }
+        Btn {
+            text: "Скачать";
+            kind: "filled";
+            clicked => {
+                Backend.update-open();
                 Backend.dialog-close();
             }
         }

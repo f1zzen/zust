@@ -8,6 +8,7 @@ use std::time::Duration;
 slint::include_modules!();
 
 mod backend;
+mod gradient;
 #[cfg(target_os = "macos")]
 mod mac_links;
 mod notify;
@@ -38,6 +39,8 @@ pub struct Config {
     pub launcher_asked: bool,
     /// последняя показанная новость (чтобы не открывать её при каждом запуске)
     pub news_seen: Option<String>,
+    /// версия, про которую уже показали "Что нового"
+    pub update_seen: Option<String>,
     /// свой стиль поверх темы
     custom: styles::Custom,
 }
@@ -143,7 +146,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // ---- применяем настройки ----
     let theme = ui.global::<Theme>();
-    theme.set_style(cfg.style.unwrap_or(DEFAULT_STYLE).clamp(0, 4));
+    theme.set_style(cfg.style.unwrap_or(DEFAULT_STYLE).clamp(0, 5));
     theme.set_dark(!cfg.light);
     theme.set_animations(!cfg.no_animations);
     theme.set_nav_side(cfg.nav_right as i32);

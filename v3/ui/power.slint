@@ -30,6 +30,7 @@ component Wave inherits Rectangle {
 // от неё расходятся волны, вокруг загорается аура; дальше медленно вращается.
 export component PowerM3E inherits Rectangle {
     in property <int> state;
+    in property <bool> cancelable;
     callback clicked;
     property <bool> on: state == 2;
     property <bool> busy: state == 1;
@@ -113,7 +114,7 @@ export component PowerM3E inherits Rectangle {
         animate color { duration: Theme.normal; }
     }
     ta := TouchArea {
-        enabled: !root.busy;
+        enabled: !root.busy || root.cancelable;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -122,6 +123,7 @@ export component PowerM3E inherits Rectangle {
 // Тёплая: большой "физический" переключатель с ползунком.
 export component PowerWarm inherits Rectangle {
     in property <int> state;
+    in property <bool> cancelable;
     callback clicked;
     property <bool> on: state == 2;
     property <bool> busy: state == 1;
@@ -154,7 +156,7 @@ export component PowerWarm inherits Rectangle {
         }
     }
     ta := TouchArea {
-        enabled: !root.busy;
+        enabled: !root.busy || root.cancelable;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -163,6 +165,7 @@ export component PowerWarm inherits Rectangle {
 // Моно: текстовая кнопка-терминал
 export component PowerMono inherits Rectangle {
     in property <int> state;
+    in property <bool> cancelable;
     callback clicked;
     property <bool> on: state == 2;
     property <bool> busy: state == 1;
@@ -177,14 +180,14 @@ export component PowerMono inherits Rectangle {
     animate background { duration: Theme.fast; }
     animate transform-scale { duration: Theme.fast; }
     Text {
-        text: root.busy ? ("запуск" + (root.caret ? "_" : " "))
+        text: root.busy ? (root.cancelable && ta.has-hover ? "[ отменить ]" : "запуск" + (root.caret ? "_" : " "))
             : root.on ? "[ выключить ]" : "[ включить ]";
-        font-size: 20px;
+        font-size: 20px * Theme.text-scale;
         font-weight: 500;
         color: root.on ? Theme.background : Theme.on-surface;
     }
     ta := TouchArea {
-        enabled: !root.busy;
+        enabled: !root.busy || root.cancelable;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -193,6 +196,7 @@ export component PowerMono inherits Rectangle {
 // Лёгкая: простой круг
 export component PowerCircle inherits Rectangle {
     in property <int> state;
+    in property <bool> cancelable;
     callback clicked;
     property <bool> on: state == 2;
     width: 176px;
@@ -207,7 +211,88 @@ export component PowerCircle inherits Rectangle {
         color: root.on ? Theme.on-primary : Theme.on-surface-variant;
     }
     ta := TouchArea {
-        enabled: root.state != 1;
+        enabled: root.state != 1 || root.cancelable;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Волна: разноцветные пятна света плавают вокруг кнопки. Цвета - от акцента по кругу оттенков;
+// выключено - пятна гаснут и сереют, при подключении кружатся быстрее.
+component Blob inherits Rectangle {
+    in property <color> tint;
+    in property <angle> phase;
+    in property <float> orbit;
+    in property <angle> spin;
+    in property <float> lit;
+    in property <length> area;
+    property <length> r: area * orbit;
+    width: area * 0.78;
+    height: self.width;
+    x: (area - self.width) / 2 + r * cos(spin + phase);
+    y: (area - self.height) / 2 + r * sin(spin * 1.3 + phase);
+    property <color> c: tint.mix(#3a3a3a, lit);
+    background: @radial-gradient(circle, c.transparentize(0.6 * (1 - lit)) 0%, c.transparentize(0.45 + 0.4 * (1 - lit)) 35%, #00000000 70%);
+}
+
+export component PowerWave inherits Rectangle {
+    in property <int> state;
+    in property <bool> cancelable;
+    callback clicked;
+    property <bool> on: state == 2;
+    property <bool> busy: state == 1;
+    width: 300px;
+    height: 300px;
+
+    property <float> lit: on ? 1 : busy ? 0.6 : 0.15;
+    animate lit { duration: Theme.slow; }
+    property <angle> spin: !Theme.motion ? 0deg
+        : animation-tick() / (busy ? 4s : on ? 14s : 40s) * 360deg;
+    property <float> hue: Theme.accent.to-hsv().hue;
+    property <float> sat: max(0.55, Theme.accent.to-hsv().saturation);
+
+    Blob { tint: hsv(root.hue, root.sat, 1); phase: 0deg; orbit: 0.12; spin: root.spin; lit: root.lit; area: root.width; }
+    Blob { tint: hsv(mod(root.hue + 70, 360), root.sat, 1); phase: 120deg; orbit: 0.16; spin: root.spin; lit: root.lit; area: root.width; }
+    Blob { tint: hsv(mod(root.hue + 200, 360), root.sat, 0.95); phase: 240deg; orbit: 0.14; spin: -root.spin; lit: root.lit; area: root.width; }
+    Blob { tint: hsv(mod(root.hue + 300, 360), root.sat * 0.8, 1); phase: 60deg; orbit: 0.08; spin: root.spin * 0.6; lit: root.lit; area: root.width; }
+
+    // кнопка - размытый шарик без значка: несколько мягких пятен рядом дают кривую живую форму.
+    // выключено - белая сердцевина, включено - яркий жёлтый.
+    property <color> core: root.on ? #fff3b0 : root.state == 3 ? #ffb4ab : #ffffff;
+    property <color> rim: root.on ? #ffd21f : root.state == 3 ? Theme.error : #d9d9d9;
+    animate core, rim { duration: Theme.slow; }
+    property <float> pulse: Theme.motion ? 0.5 + 0.5 * sin(animation-tick() / (root.busy ? 700ms : 2.6s) * 360deg) : 0.5;
+    property <angle> drift: Theme.motion ? animation-tick() / (root.busy ? 1.6s : 7s) * 360deg : 0deg;
+    property <float> grow: ta.pressed ? 0.9 : ta.has-hover ? 1.06 : 1;
+    animate grow { duration: Theme.normal; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    // сияние вокруг
+    Rectangle {
+        width: 280px * root.grow;
+        height: self.width;
+        background: @radial-gradient(circle, root.rim.transparentize(root.on ? 0.45 : 0.75) 0%, root.rim.transparentize(0.92) 45%, #00000000 70%);
+        opacity: 0.75 + 0.25 * root.pulse;
+    }
+    for b in [
+        { dx: 1.0, dy: 0.0, ph: 0deg, k: 1.0 },
+        { dx: -0.8, dy: 0.6, ph: 110deg, k: 1.3 },
+        { dx: -0.3, dy: -1.0, ph: 220deg, k: 0.8 },
+        { dx: 0.6, dy: 0.9, ph: 300deg, k: 1.6 },
+    ]: Rectangle {
+        property <length> size: (150px + 14px * root.pulse) * root.grow;
+        width: size;
+        height: size;
+        x: (root.width - size) / 2 + 16px * b.dx * cos(root.drift * b.k + b.ph);
+        y: (root.height - size) / 2 + 16px * b.dy * sin(root.drift * b.k + b.ph) + 10px * sin(root.drift + b.ph);
+        background: @radial-gradient(circle, root.core.transparentize(0.1) 0%, root.rim.transparentize(0.45) 30%, root.rim.transparentize(0.8) 50%, root.rim.transparentize(0.95) 62%, #00000000 72%);
+    }
+    // белая "внутренность": плотное ядро
+    Rectangle {
+        width: 70px * root.grow;
+        height: self.width;
+        background: @radial-gradient(circle, #ffffff 0%, #ffffffcc 40%, #ffffff00 75%);
+    }
+    ta := TouchArea {
+        enabled: root.state != 1 || root.cancelable;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -218,11 +303,14 @@ export component PowerButton inherits HorizontalLayout {
     in property <int> state;
     in property <int> progress: -1;
     in property <LayoutAlignment> align: LayoutAlignment.center;
+    // TOR можно прервать нажатием во время подключения
+    in property <bool> cancelable;
     callback clicked;
     alignment: align;
-    if Theme.m3e: PowerM3E { state: root.state; clicked => { root.clicked(); } }
-    if Theme.warm: PowerWarm { state: root.state; clicked => { root.clicked(); } }
-    if Theme.mono: PowerMono { state: root.state; clicked => { root.clicked(); } }
-    if Theme.classic: Reactor { state: root.state; progress: root.progress; clicked => { root.clicked(); } }
-    if Theme.lite: PowerCircle { state: root.state; clicked => { root.clicked(); } }
+    if Theme.m3e: PowerM3E { state: root.state; cancelable: root.cancelable; clicked => { root.clicked(); } }
+    if Theme.warm: PowerWarm { state: root.state; cancelable: root.cancelable; clicked => { root.clicked(); } }
+    if Theme.mono: PowerMono { state: root.state; cancelable: root.cancelable; clicked => { root.clicked(); } }
+    if Theme.classic: Reactor { state: root.state; progress: root.progress; cancelable: root.cancelable; clicked => { root.clicked(); } }
+    if Theme.wave: PowerWave { state: root.state; cancelable: root.cancelable; clicked => { root.clicked(); } }
+    if Theme.lite: PowerCircle { state: root.state; cancelable: root.cancelable; clicked => { root.clicked(); } }
 }

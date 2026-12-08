@@ -75,6 +75,38 @@ pub fn process_incoming_url(app: &Hub, url: &str) {
     let _ = app.emit("zust-deeplink", payload);
 }
 
+const MAX_ADD_SIZE: u64 = 4 * 1024 * 1024;
+
+/// Каждая строка списка - домен (или адрес/подсеть для ipset); пустые и `#` пропускаются.
+fn check_list(bytes: &[u8], ips: bool) -> Result<(), String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "Файл не является текстом")?;
+    let mut count = 0;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let ok = if ips {
+            let (addr, mask) = line.split_once('/').unwrap_or((line, "0"));
+            addr.parse::<std::net::IpAddr>().is_ok() && mask.parse::<u8>().is_ok_and(|m| m <= 128)
+        } else {
+            line.len() <= 253
+                && line.contains('.')
+                && line
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '*' | '^'))
+        };
+        if !ok {
+            let shown: String = line.chars().take(40).collect();
+            return Err(format!("Это не похоже на список: строка \"{shown}\""));
+        }
+        count += 1;
+    }
+    if count == 0 {
+        return Err("Список пуст".into());
+    }
+    Ok(())
+}
+
 /// Импорт стратегии / ipset / списка доменов по ссылке (из zust://add).
 pub async fn handle_add_link(
     add_type: AddType,
@@ -91,8 +123,10 @@ pub async fn handle_add_link(
         return Err("Стратегия должна быть файлом .bat или .zapret".into());
     }
 
-    let bytes = reqwest::Client::builder()
+    let res = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
+        // и после перенаправлений только https
+        .https_only(true)
         .build()
         .map_err(|e| e.to_string())?
         .get(url)
@@ -100,10 +134,18 @@ pub async fn handle_add_link(
         .await
         .map_err(|e| e.to_string())?
         .error_for_status()
-        .map_err(|e| e.to_string())?
-        .bytes()
-        .await
         .map_err(|e| e.to_string())?;
+    if res.content_length().is_some_and(|n| n > MAX_ADD_SIZE) {
+        return Err("Файл слишком большой".into());
+    }
+    let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_ADD_SIZE {
+        return Err("Файл слишком большой".into());
+    }
+    // списки - это текст из доменов или адресов; страницу сайта или чужой файл не принимаем
+    if add_type != AddType::Strategy {
+        check_list(&bytes, add_type == AddType::Ipset)?;
+    }
 
     // имя только из безопасных символов, без путей и расширения
     let name = custom_name
@@ -186,4 +228,25 @@ pub fn missing_resources(strategy: Option<String>, ipset: Option<String>) -> Vec
         }
     }
     missing
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_list;
+
+    #[test]
+    fn lists_are_validated() {
+        assert!(
+            check_list(
+                b"# \xd1\x81\xd0\xbf\xd0\xb8\xd1\x81\xd0\xbe\xd0\xba\ndiscord.com\n*.youtube.com\n",
+                false
+            )
+            .is_ok()
+        );
+        assert!(check_list(b"1.2.3.0/24\n2a00::/32\n8.8.8.8\n", true).is_ok());
+        assert!(check_list(b"<html><body>404</body></html>", false).is_err());
+        assert!(check_list(b"discord.com\n", true).is_err());
+        assert!(check_list(b"1.2.3.4/999\n", true).is_err());
+        assert!(check_list(b"\n# only comments\n", false).is_err());
+    }
 }

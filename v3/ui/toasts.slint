@@ -11,7 +11,7 @@ component ToastItem inherits Rectangle {
 
     height: row.preferred-height;
     border-radius: Theme.radius-m;
-    background: Theme.classic ? #121218 : Theme.surface-high;
+    background: Theme.classic ? #121218 : Theme.wave ? #161616f5 : Theme.surface-high;
     border-width: 1px;
     border-color: data.kind == 2 ? Theme.error.transparentize(50%)
         : Theme.classic ? #ffffff14 : Theme.outline;
@@ -42,7 +42,7 @@ component ToastItem inherits Rectangle {
         Text {
             text: data.text;
             color: Theme.on-surface;
-            font-size: 13px;
+            font-size: 13px * Theme.text-scale;
             wrap: word-wrap;
             vertical-alignment: center;
         }

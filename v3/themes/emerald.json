@@ -1,0 +1,28 @@
+{
+  "name": "Изумруд",
+  "description": "Зеленые, приятные градиентные цвета.",
+  "base": "m3e",
+  "dark": true,
+  "accent": "#3bd46a",
+  "colors": {
+    "background": "#0a0d0b",
+    "surface": "#121212b8",
+    "surface-high": "#1f1f1fd0",
+    "on-surface": "#f0f0f0",
+    "on-surface-variant": "#a3a3a3",
+    "outline": "#ffffff26",
+    "primary": "#3bd46a",
+    "on-primary": "#04140a",
+    "primary-container": "#ffffff1f",
+    "on-primary-container": "#ffffff",
+    "success": "#3bd46a",
+    "error": "#ff6b57"
+  },
+  "radius": 22,
+  "font": "Onest",
+  "heading_font": "Onest",
+  "pill_buttons": true,
+  "card_border": 1,
+  "gradient": { "colors": ["#050a08", "#0d6a7a", "#1f9a2e", "#0b3f8f"], "glow": true },
+  "bg_dim": 0.15
+}

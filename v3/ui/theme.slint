@@ -1,4 +1,4 @@
-// Темы: 0 - M3E, 1 - Тёплая, 2 - Моно, 3 - Классика, 4 - Лёгкая.
+// Темы: 0 - M3E, 1 - Тёплая, 2 - Моно, 3 - Классика, 4 - Лёгкая, 5 - Волна.
 
 export global Theme {
     in-out property <int> style: 3;
@@ -14,6 +14,8 @@ export global Theme {
     out property <bool> mono: style == 2;
     out property <bool> classic: style == 3;
     out property <bool> lite: style == 4;
+    // тёмная, как музыкальный плеер; в центре главной - разноцветные пятна
+    out property <bool> wave: style == 5;
     out property <bool> motion: animations && !lite;
 
     out property <duration> fast: motion ? 150ms : 0ms;
@@ -21,31 +23,36 @@ export global Theme {
     out property <duration> slow: motion ? 600ms : 0ms;
 
     // ---------- цвета ----------
-    out property <bool> is-dark: dark || classic;
+    out property <bool> is-dark: dark || classic || wave;
 
     out property <color> base-background:
+        wave ? #000000 :
         warm ? (is-dark ? accent.mix(#262421, 6%) : accent.mix(#f3efe6, 7%))
         : mono ? (is-dark ? #000000 : #ffffff)
         : classic ? #05010a
         : m3e ? (is-dark ? accent.mix(#0e0d12, 6%) : accent.mix(#ebe5f5, 12%))
         : is-dark ? accent.mix(#100f14, 7%) : accent.mix(#fdfbff, 5%);
     out property <color> base-surface:
+        wave ? #0a0a0aa6 :
         warm ? (is-dark ? accent.mix(#2e2b27, 7%) : accent.mix(#faf8f3, 4%))
         : mono ? (is-dark ? #121212 : #f3f3f3)
         : classic ? #ffffff.transparentize(94%)
         : m3e ? (is-dark ? accent.mix(#1c1a21, 10%) : accent.mix(#fdfbff, 4%))
         : is-dark ? accent.mix(#1b1921, 10%) : accent.mix(#f3eff9, 10%);
     out property <color> base-surface-high:
+        wave ? #ffffff17 :
         warm ? (is-dark ? accent.mix(#3a3631, 10%) : accent.mix(#e9e3d6, 12%))
         : mono ? (is-dark ? #1f1f1f : #e7e7e7)
         : classic ? #ffffff.transparentize(88%)
         : m3e ? (is-dark ? accent.mix(#2a2730, 15%) : accent.mix(#efe9f8, 12%))
         : is-dark ? accent.mix(#2a2632, 16%) : accent.mix(#e8e1f1, 16%);
     out property <color> base-on-surface:
+        wave ? #f2f2f2 :
         warm ? (is-dark ? accent.mix(#ece6dc, 5%) : accent.mix(#2a2520, 8%))
         : mono ? (is-dark ? #ffffff : #000000)
         : is-dark ? #ebe6f0 : #1c1a21;
     out property <color> base-on-surface-variant:
+        wave ? #9a9a9a :
         warm ? (is-dark ? accent.mix(#aea596, 10%) : accent.mix(#6e655b, 10%))
         : mono ? (is-dark ? #8c8c8c : #6b6b6b)
         : is-dark ? #b8b1c4 : #57525f;
@@ -55,19 +62,23 @@ export global Theme {
 
     // в "Моно" главный цвет - чёрный/белый, акцент только для статусов
     out property <color> base-primary:
+        wave ? #f2f2f2 :
         mono ? on-surface
         : m3e ? (is-dark ? accent.mix(#ffffff, 72%) : accent.darker(18%))
         : is-dark ? accent.brighter(28%) : accent.darker(12%);
     out property <color> base-on-primary:
+        wave ? #000000 :
         mono ? background
         : warm ? #ffffff
         : is-dark ? accent.darker(70%) : #ffffff;
     out property <color> base-primary-container:
+        wave ? #ffffff2e :
         mono ? surface-high
         : warm ? accent.mix(background, 20%)
         : m3e ? (is-dark ? accent.mix(#221e2b, 40%) : accent.mix(#ffffff, 40%))
         : is-dark ? accent.mix(#2a2433, 38%) : accent.mix(#ffffff, 24%);
     out property <color> base-on-primary-container:
+        wave ? #ffffff :
         mono ? on-surface
         : is-dark ? accent.mix(#ffffff, 22%) : accent.darker(55%);
     // M3E: второй и третий тон рядом с акцентом
@@ -80,25 +91,25 @@ export global Theme {
     out property <color> base-error: is-dark ? #ffb4ab : #ba1a1a;
 
     // ---------- формы ----------
-    out property <length> base-radius-s: lite ? 4px : warm ? 8px : mono ? 10px : classic ? 8px : 14px;
-    out property <length> base-radius-m: lite ? 6px : warm ? 12px : mono ? 14px : classic ? 12px : 22px;
-    out property <length> base-radius-l: lite ? 8px : warm ? 16px : mono ? 18px : classic ? 18px : 32px;
-    out property <bool> pill-buttons: m3e || classic;
+    out property <length> base-radius-s: wave ? 12px : lite ? 4px : warm ? 8px : mono ? 10px : classic ? 8px : 14px;
+    out property <length> base-radius-m: wave ? 16px : lite ? 6px : warm ? 12px : mono ? 14px : classic ? 12px : 22px;
+    out property <length> base-radius-l: wave ? 24px : lite ? 8px : warm ? 16px : mono ? 18px : classic ? 18px : 32px;
+    out property <bool> pill-buttons: custom && c-pill >= 0 ? c-pill == 1 : m3e || classic || wave;
     out property <length> button-radius: radius-s;
-    out property <length> card-border: warm || classic ? 1px : 0px;
+    out property <length> card-border: custom && c-card-border >= 0 ? c-card-border : warm || classic ? 1px : 0px;
 
     // ---------- навигация ----------
     // rail - узкая колонка иконок (M3E, Классика, Лёгкая); sidebar - список с подписями
-    out property <bool> sidebar: warm || mono;
+    out property <bool> sidebar: warm || mono || wave;
 
     // ---------- шрифты ----------
-    out property <string> base-font: mono ? "IBM Plex Mono" : classic || lite ? "Onest" : "Google Sans Flex";
+    out property <string> base-font: mono ? "IBM Plex Mono" : classic || lite || wave ? "Onest" : "Google Sans Flex";
     out property <string> base-heading-font: warm ? "Lora" : m3e ? "Google Sans Flex Display" : font;
     out property <int> heading-weight: warm ? 500 : mono ? 600 : 700;
     // M3E: текст чуть плотнее обычного, как в интерфейсе Pixel
     out property <int> body-weight: m3e ? 500 : 400;
     out property <int> strong-weight: 600;
-    out property <length> display-size: m3e ? 50px : warm ? 36px : mono ? 28px : 32px;
+    out property <length> display-size: (m3e ? 50px : wave ? 40px : warm ? 36px : mono ? 28px : 32px) * text-scale;
     // в "Тёплой" и "Моно" заголовки слева, как в тексте; в остальных - по центру
     out property <bool> left-aligned: warm || mono;
 
@@ -132,6 +143,12 @@ export global Theme {
     in-out property <length> c-radius: 0px;
     // "" - как в теме
     in-out property <string> c-font: "";
+    in-out property <string> c-heading-font: "";
+    // масштаб всех надписей; 1 - как в теме
+    in-out property <float> c-text-scale: 1;
+    // обводка карточек и форма кнопок (1 - круглые, 0 - нет); -1 - как в теме
+    in-out property <length> c-card-border: -1px;
+    in-out property <int> c-pill: -1;
     // картинки фона: окно и панель навигации; bg-dim - затемнение поверх, чтобы читался текст
     in-out property <image> bg-main;
     in-out property <image> bg-panel;
@@ -153,5 +170,7 @@ export global Theme {
     out property <length> radius-m: custom && c-radius > 0 ? c-radius : base-radius-m;
     out property <length> radius-l: custom && c-radius > 0 ? c-radius * 1.5 : base-radius-l;
     out property <string> font: custom && c-font != "" ? c-font : base-font;
-    out property <string> heading-font: custom && c-font != "" ? c-font : base-heading-font;
+    out property <string> heading-font: custom && c-heading-font != "" ? c-heading-font
+        : custom && c-font != "" ? c-font : base-heading-font;
+    out property <float> text-scale: custom ? max(0.8, min(1.4, c-text-scale)) : 1;
 }

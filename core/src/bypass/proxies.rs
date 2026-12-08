@@ -1,94 +1,92 @@
-use std::{
-    error::Error,
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 
-use crate::Hub;
-use tokio::net::{TcpStream, lookup_host};
-use tokio::time::timeout;
-use url::Url;
-
-use crate::logger::info;
+use base64::Engine;
 
 pub struct Proxies;
 
-const PROXIES_URL: &str =
-    "https://gist.githubusercontent.com/f1zzen/565db71a26205f007f28f98c6c2c6b61/raw/proxies";
+/// Открытые прокси mtproxy.bar: собраны из открытых источников и оценены ботом @mtphubbot.
+/// Список зашифрован; ключ дал автор сервиса для Z.UST.
+const PUBLIC_URL: &str = "https://proxy-public.llimonix.dev/v1/public-proxies";
+const PUBLIC_KEY: &str = "ZWdBvAuh78EF+ZalPojLYf0070isoiKQryiBtJVvME4=";
 
-#[derive(serde::Serialize)]
-pub struct Proxy {
-    pub ping: u64,
-    pub country_code: String,
+#[derive(Clone)]
+pub struct ListedProxy {
+    pub link: String,
+    /// код страны (US, DE...) или "??"
+    pub country: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Encrypted {
+    iv: String,
+    ct: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Entry {
+    host: String,
+    port: serde_json::Value,
+    secret: String,
+    #[serde(default)]
+    country: Option<String>,
 }
 
 impl Proxies {
-    pub async fn get_proxy_list() -> Result<Vec<String>, Box<dyn Error>> {
-        let response = reqwest::get(PROXIES_URL).await?.text().await?;
-        let proxies: Vec<String> = response
-            .lines()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        Ok(proxies)
-    }
-
-    pub async fn check_proxy_ping(address: &str, app: Hub) -> Option<Proxy> {
-        let clean_address = address.trim();
-        let target = if clean_address.contains("server=") && clean_address.contains("port=") {
-            let parsed = match Url::parse(clean_address) {
-                Ok(p) => p,
-                Err(_) => {
-                    info(
-                        &app,
-                        &format!(
-                            "Ошибка парсинга ссылки, судя по всему неправильный тип. Если вы столкнулись с этой ошибкой, то вероятнее всего это наша проблема: {}",
-                            clean_address
-                        ),
-                    );
-                    return None;
-                }
-            };
-            let query: std::collections::HashMap<_, _> =
-                parsed.query_pairs().into_owned().collect();
-
-            let server = match query.get("server") {
-                Some(s) => s,
-                None => return None,
-            };
-
-            let port = query
-                .get("port")
-                .cloned()
-                .unwrap_or_else(|| "443".to_string());
-
-            format!("{}:{}", server, port)
-        } else {
-            clean_address.to_string()
-        };
-        let addrs = lookup_host(&target).await.ok()?;
-        let addr = addrs.into_iter().next()?;
-        let ip_str = addr.ip().to_string();
-
-        let start = Instant::now();
-        match timeout(Duration::from_secs(3), TcpStream::connect(&addr)).await {
-            Ok(Ok(_)) => {
-                let ms = start.elapsed().as_millis() as u64;
-                let url = format!("https://ipwhois.app/json/{}", ip_str);
-
-                let country_code = match timeout(Duration::from_secs(5), reqwest::get(url)).await {
-                    Ok(Ok(response)) => {
-                        let json: serde_json::Value = response.json().await.unwrap_or_default();
-                        json["country_code"].as_str().unwrap_or("??").to_string()
-                    }
-                    _ => "??".to_string(),
-                };
-
-                Some(Proxy {
-                    ping: ms,
-                    country_code,
-                })
-            }
-            _ => None,
+    pub async fn get_proxy_list() -> Result<Vec<ListedProxy>, String> {
+        let res = reqwest::Client::new()
+            .get(PUBLIC_URL)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !res.status().is_success() {
+            return Err(format!("сервер прокси ответил {}", res.status()));
         }
+        let encrypted: Encrypted = res.json().await.map_err(|e| e.to_string())?;
+        Ok(decrypt(&encrypted)?
+            .into_iter()
+            .filter_map(listed)
+            .collect())
     }
+}
+
+fn decrypt(data: &Encrypted) -> Result<Vec<Entry>, String> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.decode(s);
+    let key = b64(PUBLIC_KEY).map_err(|e| e.to_string())?;
+    let iv = b64(&data.iv).map_err(|e| e.to_string())?;
+    let ct = b64(&data.ct).map_err(|e| e.to_string())?;
+    if iv.len() != 12 {
+        return Err("неверный формат списка прокси".into());
+    }
+    let cipher = aes_gcm::Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
+    let plain = cipher
+        .decrypt(aes_gcm::Nonce::from_slice(&iv), ct.as_slice())
+        .map_err(|_| "список прокси не расшифровался: возможно, сменился ключ".to_string())?;
+    serde_json::from_slice(&plain).map_err(|e| e.to_string())
+}
+
+fn listed(e: Entry) -> Option<ListedProxy> {
+    let port = match e.port {
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::String(s) => s,
+        _ => return None,
+    };
+    // пустой порт - прокси через веб (tg://webproxy), такие не проверяем
+    if e.host.is_empty() || port.is_empty() || e.secret.is_empty() {
+        return None;
+    }
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("server", &e.host)
+        .append_pair("port", &port)
+        .append_pair("secret", &e.secret)
+        .finish();
+    let country = e
+        .country
+        .filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map_or("??".into(), |c| c.to_ascii_uppercase());
+    Some(ListedProxy {
+        link: format!("tg://proxy?{query}"),
+        country,
+    })
 }

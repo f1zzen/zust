@@ -888,3 +888,25 @@ export component UpdateDialog inherits Dialog {
         }
     }
 }
+
+// WARP не подключился - предложить TOR
+export component WarpFailDialog inherits Dialog {
+    open: Ui.dialog == 9;
+    box-height: 260px;
+    title: "WARP не подключился";
+    subtitle: Backend.warp-fail-text;
+
+    Text {
+        text: "Похоже, в этой сети не работает WARP. Попробуем TOR?";
+        font-size: 14px * Theme.text-scale;
+        color: Theme.classic ? #ffffffcc : Theme.on-surface;
+        wrap: word-wrap;
+        vertical-stretch: 1;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Btn { text: "Закрыть"; kind: "outline"; clicked => { Backend.dialog-close(); } }
+        Btn { text: "Попробовать TOR"; kind: "filled"; clicked => { Backend.try-tor(); } }
+    }
+}

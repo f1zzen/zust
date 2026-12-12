@@ -1,7 +1,8 @@
 {
-  "name": "Изумруд",
-  "description": "Зеленые, приятные градиентные цвета.",
+  "name": "Сияние",
+  "description": "Приятные градиентные цвета. Любые, на выбор.",
   "base": "m3e",
+  "exclude": ["classic"],
   "dark": true,
   "accent": "#3bd46a",
   "colors": {

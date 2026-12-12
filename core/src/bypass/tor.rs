@@ -230,6 +230,8 @@ impl Tor {
 
     pub async fn start(app: Hub) -> Result<(), String> {
         Self::stop();
+        // тот же порт 9050
+        crate::bypass::warp::Warp::stop();
         let generation = GENERATION.load(Ordering::SeqCst);
         let bins = Self::binaries(&app)?;
         let settings = crate::settings::load();

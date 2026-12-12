@@ -2,6 +2,7 @@
   "name": "XP",
   "description": "retro . . .",
   "base": "lite",
+  "include": ["lite", "mono"],
   "dark": false,
   "accent": "#000080",
   "colors": {

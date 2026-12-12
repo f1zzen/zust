@@ -116,7 +116,7 @@ if pgrep -x zust >/dev/null 2>&1; then
     sleep 1
 fi
 mkdir -p "$DEST" "$BIN"
-rm -rf "$DEST/zapret" "$DEST/tor"
+rm -rf "$DEST/zapret" "$DEST/tor" "$DEST/mihomo"
 cp -r "$TMP"/. "$DEST"/
 chmod +x "$DEST/zust"
 ln -sf "$DEST/zust" "$BIN/zust"

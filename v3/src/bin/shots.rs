@@ -173,10 +173,34 @@ fn main() {
     be.set_renderer("программная отрисовка".into());
     be.set_memory("29 МБ".into());
     be.set_version("v3.0.0".into());
+    let log = |time: &str, tag: &str, text: &str, kind, count| LogEntry {
+        time: time.into(),
+        tag: tag.into(),
+        text: text.into(),
+        kind,
+        count,
+    };
     be.set_logs(ModelRc::new(VecModel::from(vec![
-        SharedString::from("[01.11 02:10:01] Z.UST v3.0.0 - linux x86_64"),
-        "[01.11 02:10:03] Запуск zapret: general (ALT)".into(),
-        "[01.11 02:10:04] zapret запущен".into(),
+        log("02:10:01", "", "Z.UST v3.1.0 - linux x86_64", 0, 1),
+        log("02:10:03", "", "Запуск zapret: general (ALT)", 0, 1),
+        log("02:10:04", "", "zapret запущен", 1, 1),
+        log("02:11:20", "WARP", "Подключаюсь...", 0, 1),
+        log(
+            "02:11:22",
+            "WARP",
+            "mihomo: [WG](AWG 1) connect to server: i/o timeout",
+            3,
+            4,
+        ),
+        log("02:11:26", "WARP", "Подключено.", 1, 1),
+        log("02:11:26", "WARP", "Протокол: MASQUE", 0, 1),
+        log(
+            "02:15:02",
+            "TOR",
+            "Не удалось получить мосты: timeout",
+            2,
+            1,
+        ),
     ])));
     be.set_proxies(ModelRc::new(VecModel::from(vec![
         ProxyItem {
@@ -299,9 +323,18 @@ fn main() {
         name: n.into(),
         note: t.into(),
     };
+    be.set_style_presets(ModelRc::new(VecModel::from(
+        ["M3E++", "Сияние", "Луна", "XP"]
+            .map(SharedString::from)
+            .to_vec(),
+    )));
+    be.set_style_files(ModelRc::new(VecModel::from(vec![SharedString::from(
+        "Мой стиль 1",
+    )])));
     be.set_sponsors(ModelRc::new(VecModel::from(vec![
         person("neton4ik", "400₽"),
         person("Рустам", "1063₽"),
+        person("Ломен", "1800₽"),
     ])));
     be.set_community(ModelRc::new(VecModel::from(vec![
         person("neton4ik", "Первый донат на бусти"),
@@ -334,6 +367,7 @@ fn main() {
         (1, 2, "configs"),
         (2, 2, "proxy"),
         (3, 0, "settings"),
+        (4, 0, "logs"),
         (10, 0, "hosts"),
         (20, 0, "link"),
         (31, 2, "lists"),
@@ -369,6 +403,28 @@ fn main() {
             let path = out.join(format!("{si}-{style}-{suffix}.png"));
             image::save_buffer(&path, &bytes, w, h, image::ExtendedColorType::Rgb8).unwrap();
             println!("{}", path.display());
+        }
+        // палитры тёмной M3E: основные снимки - нейтральная
+        if si == 0 && dark {
+            for (tone, name) in [(1, "colored"), (2, "amoled")] {
+                t.set_tone(tone);
+                for (page, suffix) in [(0, "home-off"), (3, "settings")] {
+                    ui.global::<Ui>().set_dialog(0);
+                    ui.global::<Ui>().set_page(page);
+                    be.set_state(0);
+                    advance(1500);
+                    window.request_redraw();
+                    window.draw_if_needed(|r| {
+                        r.render(&mut buf, w as usize);
+                    });
+                    let bytes: Vec<u8> = buf.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+                    let path = out.join(format!("{si}-{style}-{name}-{suffix}.png"));
+                    image::save_buffer(&path, &bytes, w, h, image::ExtendedColorType::Rgb8)
+                        .unwrap();
+                    println!("{}", path.display());
+                }
+            }
+            t.set_tone(0);
         }
         let toast = |id, text: &str, kind| Toast {
             id,

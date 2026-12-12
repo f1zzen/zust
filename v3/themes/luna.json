@@ -2,6 +2,7 @@
   "name": "Луна",
   "description": "Слишком ярко. Слишком..",
   "base": "warm",
+  "include": ["warm", "m3e", "mono", "lite"],
   "dark": false,
   "accent": "#245edb",
   "colors": {

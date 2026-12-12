@@ -25,7 +25,7 @@ export component ZustTray inherits SystemTrayIcon {
             activated => { root.toggle-zapret(); }
         }
         MenuItem {
-            title: root.tor-on ? "Выключить TOR" : "Включить TOR";
+            title: root.tor-on ? "Выключить VPN" : "Включить VPN";
             activated => { root.toggle-tor(); }
         }
         MenuSeparator { }

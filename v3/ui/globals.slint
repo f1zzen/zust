@@ -27,6 +27,15 @@ export struct Person {
 }
 
 // Всплывающее уведомление. kind: 0 - сведение, 1 - успех, 2 - ошибка
+// строка журнала; kind: 0 - обычная, 1 - успех, 2 - ошибка, 3 - подробности
+export struct LogEntry {
+    time: string,
+    tag: string,
+    text: string,
+    kind: int,
+    count: int,
+}
+
 export struct Toast {
     id: int,
     text: string,
@@ -56,9 +65,15 @@ export global Backend {
     in-out property <int> strategy: 0;
     in property <bool> tor: false;
     in property <bool> hosts: true;
-    in property <[string]> logs;
+    in property <[LogEntry]> logs;
+    // 0 - всё, 1 - важное, 2 - ошибки
+    in-out property <int> log-filter: 0;
+    callback log-filter-changed();
+    callback logs-copy();
+    callback logs-open();
 
     in-out property <bool> autostart: false;
+    in-out property <bool> auto-vpn: false;
     in-out property <bool> tray: true;
     in-out property <bool> notifications: true;
     in property <[Toast]> toasts;
@@ -67,13 +82,17 @@ export global Backend {
     // 0 - авто, 1 - GPU, 2 - без GPU (применяется после перезапуска)
     in-out property <int> renderer-choice: 0;
 
-    // ---- TOR и прокси ----
+    // ---- VPN (WARP или TOR) и прокси ----
     // 0 - выключен, 1 - подключение, 2 - работает
     in property <int> tor-state: 0;
     in property <int> tor-progress: 0;
     in property <string> tor-log: "Готов к работе";
-    // 0 - фоновый (только SOCKS 127.0.0.1:9050), 1 - системный прокси
-    in-out property <int> tor-mode: 0;
+    // 0 - только прокси (SOCKS 127.0.0.1:9050), 1 - весь компьютер (системный прокси)
+    in-out property <int> tor-mode: 1;
+    // 0 - WARP, 1 - TOR
+    in-out property <int> engine: 0;
+    // "весь компьютер" через TUN (Windows, Linux); иначе системный прокси
+    in property <bool> tun: true;
     in property <[ProxyItem]> proxies;
     in-out property <bool> hotspot: false;
     in property <string> hotspot-address;
@@ -138,6 +157,10 @@ export global Backend {
     callback settings-changed();
     callback tor-toggle();
     callback tor-mode-changed(int);
+    callback engine-changed(int);
+    // WARP не подключился: причина и переход на TOR
+    in property <string> warp-fail-text;
+    callback try-tor();
     callback tg-connect-local();
     callback proxy-connect(int);
     in property <[DiagItem]> diag-items;
@@ -154,6 +177,12 @@ export global Backend {
     callback style-load(int);
     in property <[string]> style-presets;
     callback preset-load(int);
+    // какой стиль включён: номер в списке или -1
+    in property <int> active-preset: -1;
+    in property <int> active-file: -1;
+    // темы, доступные включённому стилю (по порядку тем); пусто - все
+    in property <[bool]> style-themes;
+    callback style-add();
     callback style-save();
     callback styles-reload();
     // свой шрифт (.ttf/.otf) и картинки фона: "main" - окно, "panel" - панель навигации

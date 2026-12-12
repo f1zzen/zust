@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Icons, Icon, Btn, Card, Switch, SettingRow, Segmented, Chip, Choice, SectionTitle, BgImage } from "components.slint";
+import { Icons, Icon, Btn, Card, Switch, SettingRow, Segmented, Chip, StyleChip, Choice, SectionTitle, BgImage } from "components.slint";
 import { MorphShape } from "@gen/morph.slint";
 import { Backend, Ui } from "globals.slint";
 import { ClassicHome, ClassicBackground, Dock, StrategyModal, ClassicStrategyItem } from "classic.slint";
@@ -9,7 +9,7 @@ import { WaveBackground } from "wave.slint";
 import { MarkOrScare } from "scare.slint";
 import { ProxyPage } from "proxy.slint";
 import { ZustTray } from "tray.slint";
-import { HostsDialog, LinkDialog, ListsDialog, AboutDialog, TestDialog, ColorDialog, UpdateDialog, DiagDialog } from "dialogs.slint";
+import { HostsDialog, LinkDialog, ListsDialog, AboutDialog, TestDialog, ColorDialog, UpdateDialog, DiagDialog, WarpFailDialog } from "dialogs.slint";
 import { Toasts } from "toasts.slint";
 
 // шрифты вшиваются в исполняемый файл - окно не ждёт загрузки и сети
@@ -230,7 +230,7 @@ component HomePage inherits VerticalLayout {
         alignment: align;
         spacing: 8px;
         Chip { text: "zapret"; on: on; }
-        Chip { text: "TOR"; on: Backend.tor; }
+        Chip { text: "VPN"; on: Backend.tor; }
         Chip { text: "hosts"; on: Backend.hosts; }
         Chip { text: "GameFilter"; on: Backend.game-filter; }
     }
@@ -539,7 +539,50 @@ component SettingsPage inherits ScrollView {
                 Segmented {
                     items: ["M3E", "Тёплая", "Моно", "Классика", "Лёгкая", "Волна"];
                     selected <=> Theme.style;
+                    enabled: Theme.custom ? Backend.style-themes : [];
                     changed => { Backend.settings-changed(); }
+                }
+                if Theme.has-tones: Text { text: "Палитра"; color: Theme.on-surface; font-size: 15px * Theme.text-scale; }
+                if Theme.has-tones: Segmented {
+                    items: ["Нейтральная", "Цветная", "AMOLED"];
+                    selected <=> Theme.tone;
+                    changed => { Backend.settings-changed(); }
+                }
+                Text { text: "Стили"; color: Theme.on-surface; font-size: 15px * Theme.text-scale; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    for name[i] in Backend.style-presets: StyleChip {
+                        text: name;
+                        on: Theme.custom && Backend.active-preset == i;
+                        // повторное нажатие выключает стиль
+                        clicked => {
+                            if self.on { Theme.custom = false; Backend.settings-changed(); } else { Backend.preset-load(i); }
+                        }
+                    }
+                }
+                Text { text: "Мои стили"; color: Theme.on-surface; font-size: 15px * Theme.text-scale; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    for name[i] in Backend.style-files: StyleChip {
+                        text: name;
+                        on: Theme.custom && Backend.active-file == i;
+                        clicked => {
+                            if self.on { Theme.custom = false; Backend.settings-changed(); } else { Backend.style-load(i); }
+                        }
+                    }
+                    StyleChip {
+                        text: "Добавить";
+                        add: true;
+                        clicked => { Backend.style-add(); }
+                    }
+                }
+                Text {
+                    text: "Файлы стилей (.json) из папки стилей появляются здесь сами. Свой стиль можно собрать ниже и сохранить в файл.";
+                    color: Theme.on-surface-variant;
+                    font-size: 12px * Theme.text-scale;
+                    wrap: word-wrap;
                 }
                 Text { text: "Панель навигации"; color: Theme.on-surface; font-size: 15px * Theme.text-scale; }
                 Segmented {
@@ -760,36 +803,11 @@ component SettingsPage inherits ScrollView {
                             Backend.settings-changed();
                         }
                     }
-                    Text { text: "Готовые стили"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 8px;
-                        for name[i] in Backend.style-presets: Chip {
-                            text: name;
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { Backend.preset-load(i); }
-                            }
-                        }
-                    }
-                    if Backend.style-files.length > 0: Text { text: "Стили из файлов"; color: Theme.on-surface; font-size: 14px * Theme.text-scale; }
-                    if Backend.style-files.length > 0: HorizontalLayout {
-                        alignment: start;
-                        spacing: 8px;
-                        for name[i] in Backend.style-files: Chip {
-                            text: name;
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { Backend.style-load(i); }
-                            }
-                        }
-                    }
                     HorizontalLayout {
                         alignment: start;
                         spacing: 8px;
                         Btn { text: "Сохранить в файл"; kind: "tonal"; clicked => { Backend.style-save(); } }
                         Btn { text: "Папка стилей"; kind: "outline"; clicked => { Backend.open-folder("themes"); } }
-                        Btn { text: "Обновить"; kind: "text"; clicked => { Backend.styles-reload(); } }
                     }
                 }
             }
@@ -877,6 +895,7 @@ component SettingsPage inherits ScrollView {
             VerticalLayout {
                 alignment: start;
                 SettingRow { title: "Запускать вместе с системой"; checked <=> Backend.autostart; toggled => { Backend.settings-changed(); } }
+                SettingRow { divider: true; title: "Подключать VPN при запуске"; hint: "WARP или TOR - что выбрано на странице VPN"; checked <=> Backend.auto-vpn; toggled => { Backend.settings-changed(); } }
                 SettingRow { divider: true; title: "Сворачивать в трей при закрытии"; checked <=> Backend.tray; toggled => { Backend.settings-changed(); } }
                 SettingRow { divider: true; title: "Уведомления"; hint: "Об ошибках сообщаем всегда"; checked <=> Backend.notifications; toggled => { Backend.settings-changed(); } }
                 if Backend.launcher-supported: SettingRow {
@@ -940,19 +959,94 @@ component SettingsPage inherits ScrollView {
 component LogsPage inherits VerticalLayout {
     padding: 28px;
     spacing: 12px;
-    PageHeader { text: Theme.mono ? "логи" : "Логи"; }
+    HorizontalLayout {
+        spacing: 8px;
+        PageHeader { text: Theme.mono ? "логи" : "Логи"; }
+        Rectangle { }
+        Btn { text: "Скопировать"; kind: "tonal"; clicked => { Backend.logs-copy(); } }
+        Btn { text: "Файл журнала"; kind: "outline"; clicked => { Backend.logs-open(); } }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        for name[i] in ["Всё", "Важное", "Ошибки"]: StyleChip {
+            text: name;
+            on: Backend.log-filter == i;
+            clicked => {
+                Backend.log-filter = i;
+                Backend.log-filter-changed();
+            }
+        }
+    }
     Card {
-        ScrollView {
+        sv := ScrollView {
+            // свежие строки снизу; пока журнал внизу, он сам едет за новыми
+            property <bool> follow: true;
+            changed content-height => {
+                if self.follow {
+                    self.content-y = min(0px, self.visible-height - self.content-height);
+                }
+            }
+            scrolled => {
+                self.follow = self.content-y <= self.visible-height - self.content-height + 8px;
+            }
             VerticalLayout {
                 alignment: start;
-                padding: 14px;
-                spacing: 2px;
-                for line in Backend.logs: Text {
-                    text: line;
-                    font-family: "IBM Plex Mono";
-                    font-size: 12px * Theme.text-scale;
-                    wrap: word-wrap;
+                padding: 16px;
+                spacing: 8px;
+                if Backend.logs.length == 0: Text {
+                    text: Backend.log-filter == 2 ? "Ошибок нет" : "Пока пусто";
                     color: Theme.on-surface-variant;
+                    font-size: 13px * Theme.text-scale;
+                }
+                for e in Backend.logs: HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: e.time;
+                        width: 62px;
+                        font-family: "IBM Plex Mono";
+                        font-size: 12px * Theme.text-scale;
+                        color: Theme.on-surface-variant;
+                    }
+                    // колонка меток одной ширины: текст строк начинается ровно
+                    Rectangle {
+                        width: 50px;
+                        if e.tag != "": Rectangle {
+                            x: 0;
+                            y: 1px;
+                            width: tag.preferred-width + 12px;
+                            height: 18px;
+                            border-radius: Theme.lite || Theme.mono ? 3px : 9px;
+                            border-width: 1px;
+                            border-color: Theme.outline;
+                            tag := Text {
+                                text: e.tag;
+                                font-size: 10.5px * Theme.text-scale;
+                                font-weight: 600;
+                                color: Theme.on-surface-variant;
+                            }
+                        }
+                    }
+                    Text {
+                        text: e.text;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                        font-size: (e.kind == 3 ? 12.5px : 14px) * Theme.text-scale;
+                        color: e.kind == 2 ? Theme.error : e.kind == 1 ? Theme.success
+                            : e.kind == 3 ? Theme.on-surface-variant : Theme.on-surface;
+                    }
+                    if e.count > 1: Rectangle {
+                        width: cnt.preferred-width + 12px;
+                        height: 18px;
+                        border-radius: 9px;
+                        border-width: 1px;
+                        border-color: Theme.outline;
+                        cnt := Text {
+                            text: "×" + e.count;
+                            font-size: 11px * Theme.text-scale;
+                            color: Theme.on-surface-variant;
+                        }
+                    }
                 }
             }
         }
@@ -1072,7 +1166,7 @@ export component AppWindow inherits Window {
     }
     clip := TextInput { visible: false; width: 0; height: 0; }
 
-    property <[string]> labels: ["Главная", "Стратегии", "Прокси", "Настройки", "Логи"];
+    property <[string]> labels: ["Главная", "Стратегии", "VPN", "Настройки", "Логи"];
     property <[string]> icons: [Icons.home, Icons.list, Icons.globe, Icons.tune, Icons.terminal];
 
     if Theme.classic: ClassicBackground { }
@@ -1197,6 +1291,7 @@ export component AppWindow inherits Window {
     ColorDialog { }
     UpdateDialog { }
     DiagDialog { }
+    WarpFailDialog { }
 
     // "Классика": выбор стратегии в модальном окне, как в Zust 2
     if Theme.classic: StrategyModal { open: Ui.picker; }

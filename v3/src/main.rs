@@ -24,6 +24,8 @@ pub struct Config {
     /// None - ещё не выбирали, тогда "Классика"
     style: Option<i32>,
     accent: Option<u32>,
+    /// палитра тёмной M3E: 0 - нейтральная, 1 - цветная, 2 - AMOLED
+    m3e_tone: i32,
     light: bool,
     no_animations: bool,
     nav_right: bool,
@@ -33,8 +35,10 @@ pub struct Config {
     pub strategy: Option<String>,
     /// ipset для zapret: none / any / имя файла
     pub ipset: Option<String>,
-    /// TOR: 0 - фоновый, 1 - системный прокси
-    pub tor_mode: i32,
+    /// VPN: 0 - только прокси, 1 - весь компьютер (системный прокси). None - не выбирали, тогда 1
+    pub tor_mode: Option<i32>,
+    /// через что VPN: 0 - WARP, 1 - TOR
+    pub engine: i32,
     /// уже спрашивали про ярлык в меню приложений
     pub launcher_asked: bool,
     /// последняя показанная новость (чтобы не открывать её при каждом запуске)
@@ -150,6 +154,7 @@ fn main() -> Result<(), slint::PlatformError> {
     theme.set_dark(!cfg.light);
     theme.set_animations(!cfg.no_animations);
     theme.set_nav_side(cfg.nav_right as i32);
+    theme.set_tone(cfg.m3e_tone.clamp(0, 2));
     if let Some(a) = cfg.accent {
         theme.set_accent(slint::Color::from_argb_encoded(a));
     }
@@ -174,6 +179,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let weak = ui.as_weak();
     be.on_settings_changed(move || {
         let Some(ui) = weak.upgrade() else { return };
+        styles::accent_changed(&ui);
         let t = ui.global::<Theme>();
         let b = ui.global::<Backend>();
         backend::update_cfg(|c| {
@@ -185,6 +191,7 @@ fn main() -> Result<(), slint::PlatformError> {
             c.light = !t.get_dark();
             c.no_animations = !t.get_animations();
             c.nav_right = t.get_nav_side() == 1;
+            c.m3e_tone = t.get_tone();
             c.renderer = b.get_renderer_choice();
             c.custom = styles::read(&ui);
         });

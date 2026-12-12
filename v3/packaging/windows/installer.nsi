@@ -1,5 +1,5 @@
 ﻿; Установщик Z.UST для Windows. Сборка:
-;   makensis -INPUTCHARSET UTF8 -DVERSION=3.0.0 -DSRC=<папка с Z.UST.exe, zapret, tor, frp> -DOUT=Z.UST-setup.exe installer.nsi
+;   makensis -INPUTCHARSET UTF8 -DVERSION=3.0.0 -DSRC=<папка с Z.UST.exe, zapret, tor, frp, mihomo> -DOUT=Z.UST-setup.exe installer.nsi
 ; Ставит в Program Files, создаёт ярлыки, тихо удаляет Zust 2 (настройки остаются).
 
 Unicode true
@@ -104,9 +104,11 @@ Section "${APP}" SecApp
   RMDir /r "$INSTDIR\zapret"
   RMDir /r "$INSTDIR\tor"
   RMDir /r "$INSTDIR\frp"
+  RMDir /r "$INSTDIR\mihomo"
   File /r "${SRC}\zapret"
   File /r "${SRC}\tor"
   File /r "${SRC}\frp"
+  File /r "${SRC}\mihomo"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ; ссылки zust://, в том числе поверх записи Zust 2
@@ -156,6 +158,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\zapret"
   RMDir /r "$INSTDIR\tor"
   RMDir /r "$INSTDIR\frp"
+  RMDir /r "$INSTDIR\mihomo"
   Delete "$INSTDIR\Z.UST.exe"
   Delete "$INSTDIR\icon.ico"
   Delete "$INSTDIR\uninstall.exe"

@@ -39,7 +39,11 @@ impl Default for People {
             note: note.into(),
         };
         Self {
-            sponsors: vec![p("neton4ik", "400₽"), p("Рустам", "1063₽")],
+            sponsors: vec![
+                p("neton4ik", "400₽"),
+                p("Рустам", "1063₽"),
+                p("Ломен", "1800₽"),
+            ],
             community: vec![
                 p("neton4ik", "Первый донат на бусти"),
                 p("Анархист", "Первый обзор на Z.UST"),

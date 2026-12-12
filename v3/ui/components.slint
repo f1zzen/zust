@@ -210,6 +210,8 @@ export component Segmented inherits Rectangle {
     in-out property <int> selected;
     // true - выбор задаёт только привязка selected (её не перезаписываем при нажатии)
     in property <bool> controlled: false;
+    // какие пункты можно выбрать; пусто - все
+    in property <[bool]> enabled;
     callback changed(int);
     property <length> r: Theme.pill-buttons ? self.height / 2 : Theme.button-radius;
     height: 42px;
@@ -219,14 +221,16 @@ export component Segmented inherits Rectangle {
     HorizontalLayout {
         padding: 1px;
         for item[i] in root.items: Rectangle {
+            property <bool> on: root.enabled.length == 0 || root.enabled[i];
             horizontal-stretch: 1;
+            opacity: on ? 1 : 0.38;
             min-width: lbl.preferred-width + 28px;
             border-top-left-radius: i == 0 ? root.r : 0;
             border-bottom-left-radius: i == 0 ? root.r : 0;
             border-top-right-radius: i == root.items.length - 1 ? root.r : 0;
             border-bottom-right-radius: i == root.items.length - 1 ? root.r : 0;
             background: i == root.selected ? Theme.primary-container
-                : ta.has-hover ? Theme.on-surface.transparentize(94%) : transparent;
+                : ta.has-hover && on ? Theme.on-surface.transparentize(94%) : transparent;
             animate background { duration: Theme.fast; }
             if i > 0: Rectangle {
                 x: 0;
@@ -249,13 +253,42 @@ export component Segmented inherits Rectangle {
                 }
             }
             ta := TouchArea {
-                mouse-cursor: pointer;
+                enabled: on;
+                mouse-cursor: on ? pointer : default;
                 clicked => {
                     if !root.controlled { root.selected = i; }
                     root.changed(i);
                 }
             }
         }
+    }
+}
+
+// Выбор стиля: подсвечен выбранный; add - кнопка "+ Добавить"
+export component StyleChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> add;
+    callback clicked;
+    height: 34px;
+    min-width: label.preferred-width + 28px;
+    border-radius: Theme.pill-buttons ? 17px : Theme.radius-s;
+    background: on ? (Theme.mono ? Theme.on-surface : Theme.primary-container)
+        : ta.has-hover ? Theme.surface-high : transparent;
+    border-width: on ? 0px : 1px;
+    border-color: add ? Theme.primary : Theme.outline;
+    animate background { duration: Theme.fast; }
+    label := Text {
+        text: (root.add ? "+ " : "") + root.text;
+        color: root.on ? (Theme.mono ? Theme.background : Theme.on-primary-container) : root.add ? Theme.primary : Theme.on-surface;
+        font-size: 13px * Theme.text-scale;
+        font-weight: root.on ? 600 : 400;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 

@@ -2,7 +2,8 @@
 
 use crate::notify::{self, Kind};
 use crate::{
-    AppWindow, Backend, Config, DiagItem, HostsCategory, LinkRow, Person, ProxyItem, TestItem, Ui,
+    AppWindow, Backend, Config, DiagItem, HostsCategory, LinkRow, LogEntry, Person, ProxyItem,
+    TestItem, Ui,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
@@ -15,6 +16,7 @@ use zust_core::bypass::hosts::Hosts;
 use zust_core::bypass::hotspot::HotSpot;
 use zust_core::bypass::proxies::{ListedProxy, Proxies};
 use zust_core::bypass::tor::Tor;
+use zust_core::bypass::warp::Warp;
 use zust_core::bypass::zapret::{TestRow, UserList, Zapret};
 use zust_core::{Hub, hub, info, logger, platform, settings};
 
@@ -198,18 +200,21 @@ pub fn connect(ui: &AppWindow, cfg: Config) -> Vec<Timer> {
     let be = ui.global::<Backend>();
     notify::init(ui);
     be.set_autostart(core.auto_start);
+    be.set_auto_vpn(core.auto_tor);
     be.set_tray(core.minimize_to_tray);
     be.set_notifications(core.notifications);
     be.set_game_filter(core.game_filter);
-    be.set_tor_mode(cfg.tor_mode.clamp(0, 1));
+    be.set_tor_mode(cfg.tor_mode.unwrap_or(1).clamp(0, 1));
+    be.set_engine(cfg.engine.clamp(0, 1));
+    be.set_tun(zust_core::bypass::warp::TUN);
     with_state(|s| {
         s.cfg = cfg;
         s.core = core;
     });
 
     // ---- события ядра → интерфейс ----
-    let logs = Rc::new(VecModel::<SharedString>::default());
-    be.set_logs(ModelRc::from(logs.clone()));
+    be.set_logs(ModelRc::new(VecModel::<LogEntry>::default()));
+    connect_logs(ui);
     let weak = ui.as_weak();
     zust_core::set_hub(Hub::new(move |event, payload| {
         let weak = weak.clone();
@@ -277,24 +282,174 @@ pub fn connect(ui: &AppWindow, cfg: Config) -> Vec<Timer> {
     vec![poll, uptime]
 }
 
-/// При закрытии окна: TOR и точка доступа останавливаются, zapret продолжает работать.
+/// При закрытии окна: VPN и точка доступа останавливаются, zapret продолжает работать.
 pub fn shutdown() {
     Tor::stop();
+    Warp::stop();
     HotSpot::stop();
+}
+
+/// VPN работает: TOR или WARP.
+fn vpn_running() -> bool {
+    Tor::is_running() || Warp::is_running()
+}
+
+fn engine_name(b: &Backend) -> &'static str {
+    if b.get_engine() == 0 { "WARP" } else { "TOR" }
 }
 
 fn push_log(ui: &AppWindow, line: String) {
     let b = ui.global::<Backend>();
-    if let Some(rest) = line.strip_prefix("[TOR] ") {
-        b.set_tor_log(rest.into());
+    let e = log_entry(&line);
+    if e.tag == "TOR" || e.tag == "WARP" {
+        b.set_tor_log(e.text.clone());
+    }
+    LOG_LINES.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.len() >= MAX_LOG_LINES {
+            l.pop_front();
+        }
+        l.push_back(line);
+    });
+    show_log(ui, e);
+}
+
+/// Строка в списке на вкладке "Логи", если подходит под фильтр.
+fn show_log(ui: &AppWindow, e: LogEntry) {
+    let b = ui.global::<Backend>();
+    if !log_shown(&e, b.get_log_filter()) {
+        return;
     }
     let model = b.get_logs();
-    if let Some(vm) = model.as_any().downcast_ref::<VecModel<SharedString>>() {
-        if vm.row_count() >= MAX_LOG_LINES {
-            vm.remove(0);
-        }
-        vm.push(line.into());
+    let Some(vm) = model.as_any().downcast_ref::<VecModel<LogEntry>>() else {
+        return;
+    };
+    // подряд одинаковые строки - одной записью со счётчиком
+    let last = vm.row_count().checked_sub(1);
+    if let Some(i) = last
+        && let Some(mut prev) = vm.row_data(i)
+        && prev.text == e.text
+        && prev.tag == e.tag
+    {
+        prev.count += 1;
+        prev.time = e.time;
+        vm.set_row_data(i, prev);
+        return;
     }
+    if vm.row_count() >= MAX_LOG_LINES {
+        vm.remove(0);
+    }
+    vm.push(e);
+}
+
+thread_local! {
+    /// Журнал как есть: для фильтров и "Скопировать".
+    static LOG_LINES: RefCell<std::collections::VecDeque<String>> = RefCell::default();
+}
+
+const LOG_ERRORS: [&str; 11] = [
+    "ошибка",
+    "не подключ",
+    "не удалось",
+    "не запустил",
+    "завершился",
+    "не прошла",
+    "перегружен",
+    "не найден",
+    "error",
+    "fatal",
+    "failed",
+];
+const LOG_OK: [&str; 5] = [
+    "подключён",
+    "подключено",
+    "запущен",
+    "vpn включён",
+    "bootstrapped 100%",
+];
+
+/// "[12.12 13:40:20] [WARP] текст" → время, метка, текст и вид строки.
+fn log_entry(line: &str) -> LogEntry {
+    let (time, rest) = match line.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+        Some((stamp, rest)) => (stamp.rsplit(' ').next().unwrap_or(stamp), rest),
+        None => ("", line),
+    };
+    let (tag, text) = match rest.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+        Some((tag, text)) if tag.len() <= 8 && tag.chars().all(|c| c.is_ascii_uppercase()) => {
+            (tag, text)
+        }
+        _ => ("", rest),
+    };
+    let l = text.to_lowercase();
+    let kind = if LOG_ERRORS.iter().any(|w| l.contains(w)) {
+        2
+    } else if LOG_OK.iter().any(|w| l.contains(w)) {
+        1
+    // подробности tor и mihomo - нужны только для разбора проблем
+    } else if l.starts_with("bootstrapped")
+        || l.starts_with("mihomo")
+        || l.contains("[notice]")
+        || l.contains("[warn]")
+    {
+        3
+    } else {
+        0
+    };
+    LogEntry {
+        time: time.into(),
+        tag: tag.into(),
+        text: text.into(),
+        kind,
+        count: 1,
+    }
+}
+
+fn log_shown(e: &LogEntry, filter: i32) -> bool {
+    match filter {
+        1 => e.kind != 3,
+        2 => e.kind == 2,
+        _ => true,
+    }
+}
+
+fn connect_logs(ui: &AppWindow) {
+    let be = ui.global::<Backend>();
+    be.on_log_filter_changed({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.global::<Backend>()
+                .set_logs(ModelRc::new(VecModel::<LogEntry>::default()));
+            let lines: Vec<String> = LOG_LINES.with(|l| l.borrow().iter().cloned().collect());
+            for line in lines {
+                show_log(&ui, log_entry(&line));
+            }
+        }
+    });
+    be.on_logs_copy({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let head = format!(
+                "Z.UST {} ({})",
+                ui.global::<Backend>().get_version(),
+                std::env::consts::OS
+            );
+            let text = LOG_LINES.with(|l| {
+                std::iter::once(head)
+                    .chain(l.borrow().iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+            match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+                Ok(()) => notify::toast(&ui, Kind::Ok, "Журнал скопирован"),
+                Err(e) => notify::toast(&ui, Kind::Error, format!("Не удалось скопировать: {e}")),
+            }
+        }
+    });
+    be.on_logs_open(|| {
+        let _ = open::that_detached(zust_core::paths::data_dir().join("latest.log"));
+    });
 }
 
 /// Подготовка при старте: файлы zapret, список стратегий, текущее состояние, bin-файлы.
@@ -307,8 +462,8 @@ fn startup(ui: &AppWindow) {
             }
             let files = Zapret::list_strategies();
             let running = Zapret::current_strategy();
-            let tor = Tor::is_running();
-            if tor {
+            let tor = vpn_running();
+            if Tor::is_running() {
                 Tor::replay_logs(&hub());
             }
             let ipset = Zapret::current_ipset().filter(|_| running.is_some());
@@ -336,7 +491,7 @@ fn startup(ui: &AppWindow) {
                 b.set_tor_progress(100);
                 b.set_tor(true);
             }
-            // "Запускать TOR вместе с Zust" (настройка из Zust 2)
+            // "Подключать VPN при запуске" (в Zust 2 - "TOR при запуске")
             if !tor && with_state(|s| s.core.auto_tor) {
                 b.invoke_tor_toggle();
             }
@@ -672,7 +827,7 @@ fn refresh(weak: &Weak<AppWindow>) {
         weak,
         || {
             let zapret = Zapret::is_running();
-            let tor = Tor::is_running();
+            let tor = vpn_running();
             let hosts = !Hosts::get_installed_categories().is_empty();
             (zapret, tor, hosts)
         },
@@ -693,9 +848,9 @@ fn refresh(weak: &Weak<AppWindow>) {
             }
             b.set_hosts(hosts);
             b.set_tor(tor);
-            // TOR умер сам (или его остановили) - интерфейс не должен показывать "работает"
+            // VPN умер сам (или его остановили) - интерфейс не должен показывать "работает"
             if !tor && b.get_tor_state() == 2 {
-                notify::show(&ui, Kind::Error, "TOR отключился");
+                notify::show(&ui, Kind::Error, format!("{} отключился", engine_name(&b)));
                 b.set_tor_state(0);
                 b.set_tor_progress(0);
                 b.set_hotspot(false);
@@ -1015,21 +1170,39 @@ fn connect_tor(ui: &AppWindow) {
                     || {
                         HotSpot::stop();
                         Tor::stop();
+                        Warp::stop();
                     },
                     |ui, ()| {
                         ui.global::<Backend>().set_tor_log("Готов к работе".into());
-                        log("[TOR] остановлен");
-                        notify::background(&ui, Kind::Info, "TOR выключен");
+                        log("[VPN] остановлен");
+                        notify::background(&ui, Kind::Info, "VPN выключен");
                     },
                 );
                 return;
             }
+            let warp = b.get_engine() == 0;
+            // "весь компьютер": TUN, где он есть; иначе (macOS) - системный прокси
+            let tun = b.get_tor_mode() == 1 && zust_core::bypass::warp::TUN;
             b.set_tor_state(1);
             b.set_tor_progress(0);
-            b.set_tor_log("Получение мостов…".into());
+            b.set_tor_log(
+                if warp {
+                    "Подключение к WARP…"
+                } else {
+                    "Получение мостов…"
+                }
+                .into(),
+            );
             let weak = weak.clone();
             spawn(async move {
-                let r = Tor::start(hub()).await;
+                let r = if warp {
+                    Warp::start(hub(), tun).await
+                } else {
+                    match Tor::start(hub()).await {
+                        Ok(()) if tun => Warp::start_tor_tun(hub()).await,
+                        r => r,
+                    }
+                };
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     let b = ui.global::<Backend>();
                     // пользователь уже нажал "стоп" - результат запуска не нужен
@@ -1041,8 +1214,8 @@ fn connect_tor(ui: &AppWindow) {
                             b.set_tor_state(2);
                             b.set_tor_progress(100);
                             b.set_tor(true);
-                            notify::show(&ui, Kind::Ok, "TOR подключён");
-                            if b.get_tor_mode() == 1 {
+                            notify::show(&ui, Kind::Ok, format!("{} подключён", engine_name(&b)));
+                            if b.get_tor_mode() == 1 && !tun {
                                 set_system_proxy(&ui, true);
                             }
                         }
@@ -1050,9 +1223,17 @@ fn connect_tor(ui: &AppWindow) {
                             b.set_tor_state(0);
                             b.set_tor_progress(0);
                             b.set_tor_log(format!("Ошибка: {e}").into());
-                            log(format!("[TOR] не запустился: {e}"));
-                            notify::show(&ui, Kind::Error, format!("TOR не подключился: {e}"));
-                            rt().spawn_blocking(Tor::stop);
+                            let name = engine_name(&b);
+                            log(format!("[VPN] {name} не запустился: {e}"));
+                            notify::show(&ui, Kind::Error, format!("{name} не подключился: {e}"));
+                            if b.get_engine() == 0 && zust_core::bypass::warp::tor_may_help(&e) {
+                                b.set_warp_fail_text(e.into());
+                                ui.global::<Ui>().set_dialog(9);
+                            }
+                            rt().spawn_blocking(|| {
+                                Tor::stop();
+                                Warp::stop();
+                            });
                         }
                     }
                 });
@@ -1064,11 +1245,50 @@ fn connect_tor(ui: &AppWindow) {
         move |m| {
             let Some(ui) = weak.upgrade() else { return };
             with_state(|s| {
-                s.cfg.tor_mode = m;
+                s.cfg.tor_mode = Some(m);
                 s.cfg.save();
             });
-            if ui.global::<Backend>().get_tor_state() == 2 {
+            let b = ui.global::<Backend>();
+            if b.get_tor_state() != 2 {
+                return;
+            }
+            if !zust_core::bypass::warp::TUN {
                 set_system_proxy(&ui, m == 1);
+                return;
+            }
+            // TUN включается только при запуске mihomo - переподключаемся
+            b.set_tor_state(1);
+            b.set_tor_log("Переподключение…".into());
+            blocking(
+                &weak,
+                || {
+                    Tor::stop();
+                    Warp::stop();
+                },
+                |ui, ()| {
+                    let b = ui.global::<Backend>();
+                    b.set_tor_state(0);
+                    b.invoke_tor_toggle();
+                },
+            );
+        }
+    });
+    be.on_engine_changed(|e| {
+        with_state(|s| {
+            s.cfg.engine = e;
+            s.cfg.save();
+        });
+    });
+    be.on_try_tor({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.global::<Ui>().set_dialog(0);
+            let b = ui.global::<Backend>();
+            b.set_engine(1);
+            b.invoke_engine_changed(1);
+            if b.get_tor_state() == 0 {
+                b.invoke_tor_toggle();
             }
         }
     });
@@ -1120,7 +1340,7 @@ fn set_system_proxy(ui: &AppWindow, enable: bool) {
         move || platform::set_system_proxy(enable),
         move |ui, r| {
             if let Err(e) = r {
-                log(format!("[TOR] системный прокси: {e}"));
+                log(format!("[VPN] системный прокси: {e}"));
                 notify::show(
                     &ui,
                     Kind::Error,
@@ -1240,6 +1460,7 @@ pub fn apply_core_settings(ui: &AppWindow) {
     let b = ui.global::<Backend>();
     let new = settings::Settings {
         auto_start: b.get_autostart(),
+        auto_tor: b.get_auto_vpn(),
         minimize_to_tray: b.get_tray(),
         notifications: b.get_notifications(),
         game_filter: b.get_game_filter(),
@@ -2026,4 +2247,26 @@ fn connect_links(ui: &AppWindow) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_lines_parsed() {
+        let e = log_entry("[12.12 13:40:20] [WARP] Подключено.");
+        assert_eq!(
+            (e.time.as_str(), e.tag.as_str(), e.text.as_str(), e.kind),
+            ("13:40:20", "WARP", "Подключено.", 1)
+        );
+        let e =
+            log_entry("[12.12 13:40:21] [WARP] WARP не подключился: ни один протокол не ответил");
+        assert_eq!(e.kind, 2);
+        let e = log_entry("[12.12 13:40:22] Запуск zapret: general");
+        assert_eq!((e.tag.as_str(), e.kind), ("", 0));
+        // метка - только короткое слово заглавными
+        assert_eq!(log_entry("[12.12 13:40:23] [скобки] текст").tag, "");
+        assert!(!log_shown(&log_entry("[1] [TOR] Bootstrapped 45%"), 1));
+    }
 }

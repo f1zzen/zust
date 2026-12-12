@@ -2,6 +2,7 @@
   "name": "M3E++",
   "description": "Тёмно-синяя, спокойная",
   "base": "m3e",
+  "include": ["m3e", "warm", "mono", "lite"],
   "dark": true,
   "accent": "#5ea5e8",
   "colors": {

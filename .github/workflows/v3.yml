@@ -88,6 +88,19 @@ jobs:
       - name: cargo build
         working-directory: v3
         run: cargo build --release
+      # mihomo для WARP: собираем из исходников урезанным (v3/packaging/mihomo.sh)
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: mihomo
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            GOOS=windows GOARCH=amd64 v3/packaging/mihomo.sh mihomo-dl/mihomo.exe
+          else
+            GOOS=linux GOARCH=amd64 v3/packaging/mihomo.sh mihomo-dl/mihomo
+          fi
 
       - name: Архив (Windows)
         if: runner.os == 'Windows'
@@ -97,6 +110,7 @@ jobs:
           New-Item -ItemType Directory $d | Out-Null
           Copy-Item v3/target/release/zust-v3.exe "$d/Z.UST.exe"
           Copy-Item -Recurse src-tauri/zapret, src-tauri/tor, src-tauri/frp $d
+          Copy-Item -Recurse mihomo-dl "$d/mihomo"
           Copy-Item src-tauri/icons/icon.ico $d
           Compress-Archive $d "$d.zip"
           # установщик: Program Files, ярлыки, удаление Zust 2
@@ -124,13 +138,15 @@ jobs:
           cp -r tor-dl/tor tor-dl/data $d/tor/
           rm -f $d/tor/tor/pluggable_transports/{conjure-client,README.CONJURE.md}
           test -x $d/tor/tor/tor && test -x $d/tor/tor/pluggable_transports/lyrebird
+          cp -r mihomo-dl $d/mihomo
+          test -x $d/mihomo/mihomo
           cat > $d/README.txt <<'EOF'
           Z.UST 3 для Linux
 
-          Запуск: ./zust  (папки zapret и tor должны лежать рядом)
+          Запуск: ./zust  (папки zapret, tor и mihomo должны лежать рядом)
 
           Нужно: nftables (nft), polkit (pkexec) - zapret запускается от root, пароль спросят.
-          nfqws Z.UST скачает сам при первом включении. TOR и мосты к нему (lyrebird) уже внутри.
+          nfqws Z.UST скачает сам при первом включении. TOR с мостами (lyrebird) и WARP (mihomo) уже внутри.
           EOF
           tar czf $d.tar.gz $d
           # тот же набор одним файлом-установщиком: sh Z.UST-linux.sh
@@ -206,6 +222,17 @@ jobs:
           done
           python3 ../v3/packaging/macos/tor_bundle.py aarch64 x86_64 ../tor-macos
           test -x ../tor-macos/tor/tor && test -x ../tor-macos/tor/pluggable_transports/lyrebird
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      # mihomo для WARP: arm64 + x86_64 → universal
+      - name: mihomo
+        run: |
+          GOOS=darwin GOARCH=arm64 v3/packaging/mihomo.sh mihomo-dl/arm64
+          GOOS=darwin GOARCH=amd64 v3/packaging/mihomo.sh mihomo-dl/x86_64
+          mkdir mihomo-macos
+          lipo -create -output mihomo-macos/mihomo mihomo-dl/arm64 mihomo-dl/x86_64
       - name: Z.UST.app
         run: |
           app="Z.UST.app/Contents"
@@ -216,6 +243,7 @@ jobs:
           sed "s/@VERSION@/$version/g" v3/packaging/macos/Info.plist > "$app/Info.plist"
           cp -r src-tauri/zapret "$app/Resources/"
           cp -r tor-macos "$app/Resources/tor"
+          cp -r mihomo-macos "$app/Resources/mihomo"
           rm -f "$app"/Resources/zapret/bin/{WinDivert.dll,WinDivert64.sys,cygwin1.dll,winws.exe}
           # значок по сетке macOS (с отступами) → zust.icns
           mkdir zust.iconset

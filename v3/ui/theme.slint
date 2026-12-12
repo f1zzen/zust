@@ -5,6 +5,10 @@ export global Theme {
     in-out property <bool> dark: true;
     in-out property <bool> animations: true;
     in-out property <color> accent: #8e6cef;
+    // палитра тёмной M3E: 0 - нейтральная, 1 - цветная, 2 - AMOLED
+    in-out property <int> tone: 0;
+    out property <bool> has-tones: m3e && is-dark;
+    out property <color> vivid: hsv(accent.to-hsv().hue, max(0.55, accent.to-hsv().saturation), 1);
     // 0 - панель навигации слева, 1 - справа
     in-out property <int> nav-side: 0;
     out property <bool> nav-right: nav-side == 1;
@@ -30,21 +34,21 @@ export global Theme {
         warm ? (is-dark ? accent.mix(#262421, 6%) : accent.mix(#f3efe6, 7%))
         : mono ? (is-dark ? #000000 : #ffffff)
         : classic ? #05010a
-        : m3e ? (is-dark ? accent.mix(#0e0d12, 6%) : accent.mix(#ebe5f5, 12%))
+        : m3e ? (is-dark ? (tone == 0 ? accent.mix(#0f0f11, 2%) : tone == 2 ? #000000 : accent.mix(#0e0d12, 6%)) : accent.mix(#ebe5f5, 12%))
         : is-dark ? accent.mix(#100f14, 7%) : accent.mix(#fdfbff, 5%);
     out property <color> base-surface:
         wave ? #0a0a0aa6 :
         warm ? (is-dark ? accent.mix(#2e2b27, 7%) : accent.mix(#faf8f3, 4%))
         : mono ? (is-dark ? #121212 : #f3f3f3)
         : classic ? #ffffff.transparentize(94%)
-        : m3e ? (is-dark ? accent.mix(#1c1a21, 10%) : accent.mix(#fdfbff, 4%))
+        : m3e ? (is-dark ? (tone == 0 ? accent.mix(#1a1a1d, 3%) : tone == 2 ? #121214 : accent.mix(#1c1a21, 10%)) : accent.mix(#fdfbff, 4%))
         : is-dark ? accent.mix(#1b1921, 10%) : accent.mix(#f3eff9, 10%);
     out property <color> base-surface-high:
         wave ? #ffffff17 :
         warm ? (is-dark ? accent.mix(#3a3631, 10%) : accent.mix(#e9e3d6, 12%))
         : mono ? (is-dark ? #1f1f1f : #e7e7e7)
         : classic ? #ffffff.transparentize(88%)
-        : m3e ? (is-dark ? accent.mix(#2a2730, 15%) : accent.mix(#efe9f8, 12%))
+        : m3e ? (is-dark ? (tone == 0 ? accent.mix(#26262a, 4%) : tone == 2 ? #1d1d20 : accent.mix(#2a2730, 15%)) : accent.mix(#efe9f8, 12%))
         : is-dark ? accent.mix(#2a2632, 16%) : accent.mix(#e8e1f1, 16%);
     out property <color> base-on-surface:
         wave ? #f2f2f2 :
@@ -64,28 +68,31 @@ export global Theme {
     out property <color> base-primary:
         wave ? #f2f2f2 :
         mono ? on-surface
-        : m3e ? (is-dark ? accent.mix(#ffffff, 72%) : accent.darker(18%))
+        : m3e ? (is-dark ? vivid : accent.darker(18%))
         : is-dark ? accent.brighter(28%) : accent.darker(12%);
     out property <color> base-on-primary:
         wave ? #000000 :
         mono ? background
-        : warm ? #ffffff
+        : warm || has-tones ? #ffffff
         : is-dark ? accent.darker(70%) : #ffffff;
     out property <color> base-primary-container:
         wave ? #ffffff2e :
         mono ? surface-high
         : warm ? accent.mix(background, 20%)
-        : m3e ? (is-dark ? accent.mix(#221e2b, 40%) : accent.mix(#ffffff, 40%))
+        : m3e ? (is-dark ? (tone == 1 ? vivid.darker(90%) : vivid.mix(base-surface, 50%)) : accent.mix(#ffffff, 40%))
         : is-dark ? accent.mix(#2a2433, 38%) : accent.mix(#ffffff, 24%);
     out property <color> base-on-primary-container:
         wave ? #ffffff :
         mono ? on-surface
+        : has-tones ? #ffffff
         : is-dark ? accent.mix(#ffffff, 22%) : accent.darker(55%);
     // M3E: второй и третий тон рядом с акцентом
     out property <color> tertiary: is-dark ? #ffb3c6.mix(accent, 55%) : #9c3f63.mix(accent, 75%);
     out property <color> tertiary-container: is-dark ? #6e3550.mix(accent, 55%) : #ffd9e3.mix(accent, 80%);
     out property <color> on-tertiary-container: is-dark ? #ffd9e3 : #3d0820;
-    out property <color> secondary-container: is-dark ? accent.mix(#2a2633, 28%) : accent.mix(#e4e1f2, 22%);
+    out property <color> secondary-container: has-tones && tone == 0 ? accent.mix(#1f1f22, 4%)
+        : has-tones && tone == 2 ? #161618
+        : is-dark ? accent.mix(#2a2633, 28%) : accent.mix(#e4e1f2, 22%);
 
     out property <color> base-success: mono ? accent : is-dark ? #86dba0 : #1e7a3c;
     out property <color> base-error: is-dark ? #ffb4ab : #ba1a1a;

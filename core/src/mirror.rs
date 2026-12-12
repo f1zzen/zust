@@ -11,6 +11,8 @@ pub fn release_download(file: &str) -> String {
     format!("{WORKER}/dl/zust/{file}")
 }
 
+/// Воркер - запасной путь: вступает, если GitHub не ответил сразу (у воркера лимит запросов в сутки).
+const WORKER_DELAY: u64 = 2;
 /// jsDelivr кэширует до 12 часов, поэтому вступает позже - когда первые не ответили.
 const CDN_DELAY: u64 = 4;
 
@@ -30,7 +32,7 @@ pub fn repo_file(repo: &str, branch: &str, path: &str) -> Vec<Source> {
             format!("https://raw.githubusercontent.com/{repo}/refs/heads/{branch}/{path}"),
             0,
         ),
-        src(format!("{WORKER}/raw/{repo}/{branch}/{path}"), 0),
+        src(format!("{WORKER}/raw/{repo}/{branch}/{path}"), WORKER_DELAY),
         src(
             format!("https://cdn.jsdelivr.net/gh/{repo}@{branch}/{path}"),
             CDN_DELAY,
@@ -47,7 +49,7 @@ pub fn gist_file(file: &str) -> Vec<Source> {
             ),
             0,
         ),
-        src(format!("{WORKER}/gist/{file}"), 0),
+        src(format!("{WORKER}/gist/{file}"), WORKER_DELAY),
     ]
 }
 
@@ -58,7 +60,7 @@ pub fn latest_release() -> Vec<Source> {
             "https://api.github.com/repos/f1zzen/zust/releases/latest".into(),
             0,
         ),
-        src(format!("{WORKER}/release"), 0),
+        src(format!("{WORKER}/release"), WORKER_DELAY),
     ]
 }
 
